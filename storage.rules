@@ -1,0 +1,112 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Deny everything by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isConversationParticipant(conversationId) {
+      return isSignedIn() &&
+        conversationId.matches('^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$') &&
+        (
+          conversationId.matches('^' + request.auth.uid + '__.*$') ||
+          conversationId.matches('^.*__' + request.auth.uid + '$')
+        );
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email.lower() == 'nsumitw85@gmail.com';
+    }
+
+    function isValidImageUpload(fileName) {
+      return request.resource != null &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('^image/(jpeg|jpg|png|webp)$') &&
+        fileName.matches('^[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png|webp)$');
+    }
+
+    // Phase 4: Chat shared photographs — strictly scoped to conversation participants, image MIME only, <= 5 MB
+    match /chat_media/{conversationId}/{fileName} {
+      allow read: if isConversationParticipant(conversationId) || isAdmin();
+      allow write: if isConversationParticipant(conversationId) && isValidImageUpload(fileName);
+      allow delete: if isConversationParticipant(conversationId) || isAdmin();
+    }
+
+    // Phase 5: Public dating profile photos — owner write/delete, authenticated read, image MIME only, <= 5 MB
+    match /dating_photos/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) && isValidImageUpload(fileName);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Phase 5: Private selfie verification photographs — strictly owner & Admin ONLY (never readable by other users)
+    match /verification_selfies/{userId}/{fileName} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) && isValidImageUpload(fileName);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Phase 6: PhonePe QR payment receipt screenshots — strictly owner & Admin ONLY
+    match /payment_receipts/{userId}/{fileName} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) && isValidImageUpload(fileName);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Phase 6: Additional profile gallery photos — signed-in read, owner upload <= 5 MB
+    match /profile_gallery/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) && isValidImageUpload(fileName);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Admin Payment Settings: PhonePe UPI QR image — signed-in read, strictly Admin write/delete <= 5 MB
+    match /admin_payment/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidImageUpload(fileName);
+      allow delete: if isAdmin();
+    }
+
+    // Phase 7 & 8: Massage Therapist Onboarding Documents — strictly owner & Admin ONLY
+    match /massage_provider_docs/{userId}/{fileName} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) && isValidImageUpload(fileName);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Phase 8: Massage Booking Payment Receipts — strictly customer owner & Admin ONLY
+    match /massage_receipts/{userId}/{fileName} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) && isValidImageUpload(fileName);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Phase 8: Massage Provider Public Profile Photos — signed-in read, owner write/delete
+    match /massage_provider_photos/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) && isValidImageUpload(fileName);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Phase 8: Massage Admin Settings QR / Category Images — signed-in read, Admin-only write
+    match /massage_admin/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidImageUpload(fileName);
+      allow delete: if isAdmin();
+    }
+  }
+}

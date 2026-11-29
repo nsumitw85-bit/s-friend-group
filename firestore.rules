@@ -1,0 +1,2370 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasVerifiedPhone(phone) {
+      return isSignedIn() &&
+        'phone_number' in request.auth.token &&
+        request.auth.token.phone_number is string &&
+        request.auth.token.phone_number == phone;
+    }
+
+    // Role-based Admin access:
+    // Bootstrapped for Sumit Wankhade (verified email only) or explicit /admins/{uid} registry doc.
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          'email_verified' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'nsumitw85@gmail.com'
+        )
+      );
+    }
+
+    // Server-side validation for all 36 official districts of Maharashtra, India
+    function isValidMaharashtraDistrict(d) {
+      return d is string && d in [
+        'Ahilyanagar (Ahmednagar)',
+        'Akola',
+        'Amravati',
+        'Beed',
+        'Bhandara',
+        'Buldhana',
+        'Chandrapur',
+        'Chhatrapati Sambhajinagar (Aurangabad)',
+        'Dharashiv (Osmanabad)',
+        'Dhule',
+        'Gadchiroli',
+        'Gondia',
+        'Hingoli',
+        'Jalgaon',
+        'Jalna',
+        'Kolhapur',
+        'Latur',
+        'Mumbai',
+        'Mumbai Suburban',
+        'Nagpur',
+        'Nanded',
+        'Nandurbar',
+        'Nashik',
+        'Palghar',
+        'Parbhani',
+        'Pune',
+        'Raigad',
+        'Ratnagiri',
+        'Sangli',
+        'Satara',
+        'Sindhudurg',
+        'Solapur',
+        'Thane',
+        'Wardha',
+        'Washim',
+        'Yavatmal'
+      ];
+    }
+
+    // Privacy-safe coarse Maharashtra bounding box check (never accepts coordinates outside Maharashtra)
+    function isValidApproxMaharashtraCoords(data) {
+      return (!('approxLat' in data) || data.approxLat == null || (data.approxLat is number && data.approxLat >= 15.5 && data.approxLat <= 22.2)) &&
+        (!('approxLng' in data) || data.approxLng == null || (data.approxLng is number && data.approxLng >= 72.5 && data.approxLng <= 81.0)) &&
+        (!('locationSource' in data) || (data.locationSource is string && data.locationSource in ['GPS_APPROX', 'DISTRICT_MANUAL', 'NONE']));
+    }
+
+    function isBlockedBetween(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blocks/$(uidB)) ||
+        exists(/databases/$(database)/documents/users/$(uidB)/blocks/$(uidA));
+    }
+
+    function canonicalPairId(uidA, uidB) {
+      return uidA < uidB ? (uidA + '__' + uidB) : (uidB + '__' + uidA);
+    }
+
+    function hasAcceptedFriendship(uidA, uidB) {
+      return (
+        exists(/databases/$(database)/documents/friend_requests/$(uidA + '__' + uidB)) &&
+        get(/databases/$(database)/documents/friend_requests/$(uidA + '__' + uidB)).data.status == 'ACCEPTED'
+      ) || (
+        exists(/databases/$(database)/documents/friend_requests/$(uidB + '__' + uidA)) &&
+        get(/databases/$(database)/documents/friend_requests/$(uidB + '__' + uidA)).data.status == 'ACCEPTED'
+      );
+    }
+
+    function hasMutualDatingMatch(uidA, uidB) {
+      return exists(/databases/$(database)/documents/matches/$(canonicalPairId(uidA, uidB))) &&
+        get(/databases/$(database)/documents/matches/$(canonicalPairId(uidA, uidB))).data.status == 'MATCHED';
+    }
+
+    function hasMutualInterestProof(uidA, uidB) {
+      return (
+        existsAfter(/databases/$(database)/documents/profile_likes/$(uidA + '__' + uidB)) &&
+        existsAfter(/databases/$(database)/documents/profile_likes/$(uidB + '__' + uidA))
+      ) || (
+        existsAfter(/databases/$(database)/documents/dating_requests/$(uidA + '__' + uidB)) &&
+        getAfter(/databases/$(database)/documents/dating_requests/$(uidA + '__' + uidB)).data.status == 'ACCEPTED'
+      ) || (
+        existsAfter(/databases/$(database)/documents/dating_requests/$(uidB + '__' + uidA)) &&
+        getAfter(/databases/$(database)/documents/dating_requests/$(uidB + '__' + uidA)).data.status == 'ACCEPTED'
+      );
+    }
+
+    function isConversationParticipant(cid) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/conversations/$(cid)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.participants;
+    }
+
+    function isConversationReported(cid) {
+      return exists(/databases/$(database)/documents/conversations/$(cid)) &&
+        get(/databases/$(database)/documents/conversations/$(cid)).data.reportedForReview == true;
+    }
+
+    function isPremiumEntitlementActive(e) {
+      return e.isPremium == true &&
+        e.approved == true &&
+        e.active == true &&
+        e.suspended == false &&
+        e.expiryTimestamp is timestamp &&
+        e.expiryTimestamp > request.time;
+    }
+
+    function isPremiumMember(uid) {
+      let path = /databases/$(database)/documents/premium_entitlements/$(uid);
+      return exists(path) && isPremiumEntitlementActive(get(path).data);
+    }
+
+    function containsMobileNumber(text) {
+      return text is string && text.matches('.*(\\+91[\\s\\-]?|0)?[6-9][0-9]{9}.*');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidPublicProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('internalUserId' in data) || (data.internalUserId is string && data.internalUserId.size() >= 6 && data.internalUserId.size() <= 32 && data.internalUserId.matches('^SFG-MH-[A-Z0-9]+$'))) &&
+        (!('displayUserId' in data) || (data.displayUserId is string && data.displayUserId.size() >= 6 && data.displayUserId.size() <= 16 && data.displayUserId.matches('^SFG[0-9]{5,8}$'))) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40 &&
+        data.age is int && data.age >= 18 && data.age <= 100 &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+        (!('village' in data) || (data.village is string && data.village.size() <= 60)) &&
+        data.cityOrVillage is string && data.cityOrVillage.size() >= 1 && data.cityOrVillage.size() <= 80 &&
+        isValidMaharashtraDistrict(data.district) &&
+        data.state is string && data.state == 'Maharashtra' &&
+        data.gender is string && data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
+        data.bio is string && data.bio.size() <= 300 &&
+        data.friendshipPreference is string && data.friendshipPreference in [
+          'FRIENDSHIP',
+          'CASUAL_CONVERSATION',
+          'SERIOUS_RELATIONSHIP',
+          'DATING',
+          'LIFE_PARTNER',
+          'NEW_FRIENDS'
+        ] &&
+        data.photoVisible is bool &&
+        (!('photoUri' in data) || data.photoUri == null || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+        data.avatarColorIndex is int && data.avatarColorIndex >= 0 && data.avatarColorIndex <= 7 &&
+        data.locationDiscoveryEnabled is bool &&
+        isValidApproxMaharashtraCoords(data) &&
+        data.onlineStatusVisible is bool &&
+        data.premiumActive is bool &&
+        data.accountActive is bool &&
+        (!('profileVisibility' in data) || (data.profileVisibility is string && data.profileVisibility in ['PUBLIC', 'LIMITED', 'HIDDEN'])) &&
+        (!('additionalPhotoUrls' in data) || (data.additionalPhotoUrls is list && data.additionalPhotoUrls.size() <= 5)) &&
+        (!('profileThemeId' in data) || (data.profileThemeId is string && data.profileThemeId in ['CLASSIC', 'ROYAL_SAFFRON', 'MIDNIGHT_GOLD', 'SAHYADRI_EMERALD', 'ROSE_VELVET'])) &&
+        (!('profileTags' in data) || (data.profileTags is list && data.profileTags.size() <= 8)) &&
+        (!('premiumExpiryAt' in data) || data.premiumExpiryAt == null || data.premiumExpiryAt is timestamp) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPrivateUserData(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('internalUserId' in data) || (data.internalUserId is string && data.internalUserId.size() >= 6 && data.internalUserId.size() <= 32 && data.internalUserId.matches('^SFG-MH-[A-Z0-9]+$'))) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.mobileNumber is string && data.mobileNumber.size() >= 10 && data.mobileNumber.size() <= 15 && data.mobileNumber.matches('^(\\+91)?[6-9][0-9]{9}$') &&
+        (!('mobileHash' in data) || (data.mobileHash is string && data.mobileHash.size() >= 16 && data.mobileHash.size() <= 96 && data.mobileHash.matches('^[a-zA-Z0-9_]+$'))) &&
+        data.mobileVerified is bool &&
+        data.dateOfBirth is string && data.dateOfBirth.size() == 10 && data.dateOfBirth.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.occupation is string && data.occupation.size() >= 1 && data.occupation.size() <= 80 &&
+        data.state is string && data.state == 'Maharashtra' &&
+        isValidMaharashtraDistrict(data.district) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+        (!('village' in data) || (data.village is string && data.village.size() <= 60)) &&
+        data.cityOrVillage is string && data.cityOrVillage.size() >= 1 && data.cityOrVillage.size() <= 80 &&
+        data.termsAccepted is bool && data.termsAccepted == true &&
+        data.privacyAccepted is bool && data.privacyAccepted == true &&
+        data.gpsConsentGranted is bool &&
+        (!('preferredDistanceKm' in data) || (data.preferredDistanceKm is int && data.preferredDistanceKm in [0, 5, 10, 25, 50, 100])) &&
+        data.languageCode is string && data.languageCode in ['mr', 'hi', 'en'] &&
+        data.themeMode is string && data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        data.notificationsEnabled is bool &&
+        (!('hideNotificationPreviews' in data) || data.hideNotificationPreviews is bool) &&
+        (!('datingNotificationsEnabled' in data) || data.datingNotificationsEnabled is bool) &&
+        (!('allowIncomingLikesVisibility' in data) || data.allowIncomingLikesVisibility is bool) &&
+        (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 300)) &&
+        data.accountStatus is string && data.accountStatus in ['ACTIVE', 'DEACTIVATED', 'SUSPENDED'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPhoneRegistry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.receiverUid is string && data.receiverUid.size() >= 1 && data.receiverUid.size() <= 128 &&
+        data.senderUid != data.receiverUid &&
+        data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 40 &&
+        data.receiverDisplayName is string && data.receiverDisplayName.size() >= 1 && data.receiverDisplayName.size() <= 40 &&
+        data.status is string && data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProfileLike(data) {
+      return data.likerUid is string && data.likerUid.size() >= 1 && data.likerUid.size() <= 128 &&
+        data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+        data.likerUid != data.targetUid &&
+        (!('source' in data) || (data.source is string && data.source in ['DISCOVER', 'DATING'])) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserBlock(data) {
+      return data.blockerUid is string && data.blockerUid.size() >= 1 && data.blockerUid.size() <= 128 &&
+        data.blockedUid is string && data.blockedUid.size() >= 1 && data.blockedUid.size() <= 128 &&
+        data.blockerUid != data.blockedUid &&
+        data.blockedDisplayName is string && data.blockedDisplayName.size() >= 1 && data.blockedDisplayName.size() <= 40 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserReport(data) {
+      return data.reporterUid is string && data.reporterUid.size() >= 1 && data.reporterUid.size() <= 128 &&
+        data.reportedUid is string && data.reportedUid.size() >= 1 && data.reportedUid.size() <= 128 &&
+        data.reporterUid != data.reportedUid &&
+        data.reportedDisplayName is string && data.reportedDisplayName.size() >= 1 && data.reportedDisplayName.size() <= 40 &&
+        data.reason is string && data.reason in [
+          'FAKE_PROFILE',
+          'HARASSMENT',
+          'ABUSIVE_MESSAGES',
+          'ABUSIVE_BEHAVIOUR',
+          'THREATS',
+          'IMPERSONATION',
+          'INAPPROPRIATE_IMAGES',
+          'INAPPROPRIATE_PHOTOGRAPHS',
+          'UNDERAGE',
+          'SPAM',
+          'INAPPROPRIATE_CONTENT',
+          'OUTSIDE_MAHARASHTRA',
+          'OTHER'
+        ] &&
+        data.details is string && data.details.size() <= 400 &&
+        data.status is string && data.status in ['OPEN', 'REVIEWED', 'RESOLVED'] &&
+        (!('conversationId' in data) || (data.conversationId is string && data.conversationId.size() <= 128)) &&
+        (!('datingInvitationId' in data) || (data.datingInvitationId is string && data.datingInvitationId.size() <= 128)) &&
+        (!('reportSource' in data) || (data.reportSource is string && data.reportSource in ['PROFILE', 'CHAT', 'DATING_PROFILE', 'DATING_INVITATION'])) &&
+        (!('reportedMessageId' in data) || (data.reportedMessageId is string && data.reportedMessageId.size() <= 128)) &&
+        (!('reportedMessageSnippet' in data) || (data.reportedMessageSnippet is string && data.reportedMessageSnippet.size() <= 300)) &&
+        (!('reportedMediaUrl' in data) || (data.reportedMediaUrl is string && data.reportedMediaUrl.size() <= 1000)) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 400)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 400 &&
+        data.category is string && data.category in ['SYSTEM', 'FRIEND', 'CHAT', 'DATING', 'PREMIUM', 'MASSAGE'] &&
+        data.read is bool &&
+        (!('senderUid' in data) || (data.senderUid is string && data.senderUid.size() <= 128)) &&
+        (!('conversationId' in data) || (data.conversationId is string && data.conversationId.size() <= 128)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminSettings(data) {
+      return data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 50 &&
+        data.premiumPriceInr is int && data.premiumPriceInr >= 1 && data.premiumPriceInr <= 10000 &&
+        data.premiumDurationDays is int && data.premiumDurationDays >= 1 && data.premiumDurationDays <= 365 &&
+        data.paymentRequestsEnabled is bool &&
+        data.maharashtraOnlyEnforced is bool &&
+        data.phonePeDisplayLabel is string && data.phonePeDisplayLabel.size() <= 120 &&
+        data.phonePeQrNote is string && data.phonePeQrNote.size() <= 300 &&
+        (!('phonePeUpiId' in data) || (data.phonePeUpiId is string && data.phonePeUpiId.size() <= 100)) &&
+        (!('phonePeQrImageUrl' in data) || (data.phonePeQrImageUrl is string && data.phonePeQrImageUrl.size() <= 1000)) &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetUserId is string && data.targetUserId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserDirectoryDoc(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.internalUserId is string && data.internalUserId.size() >= 6 && data.internalUserId.size() <= 32 && data.internalUserId.matches('^SFG-MH-[A-Z0-9]+$') &&
+        (!('displayUserId' in data) || (data.displayUserId is string && data.displayUserId.size() >= 6 && data.displayUserId.size() <= 16 && data.displayUserId.matches('^SFG[0-9]{5,8}$'))) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40 &&
+        data.age is int && data.age >= 18 && data.age <= 100 &&
+        data.gender is string && data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
+        isValidMaharashtraDistrict(data.district) &&
+        data.cityOrVillage is string && data.cityOrVillage.size() >= 1 && data.cityOrVillage.size() <= 80 &&
+        data.state is string && data.state == 'Maharashtra' &&
+        data.bio is string && data.bio.size() <= 300 &&
+        (!('photoUri' in data) || data.photoUri == null || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+        data.photoVisible is bool &&
+        data.avatarColorIndex is int && data.avatarColorIndex >= 0 && data.avatarColorIndex <= 7 &&
+        data.verified18Plus is bool && data.verified18Plus == true &&
+        data.accountActive is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConversation(data, cid) {
+      return data.conversationId is string && data.conversationId == cid &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.participants[0] is string && data.participants[1] is string &&
+        data.participants[0] != data.participants[1] &&
+        cid == canonicalPairId(data.participants[0], data.participants[1]) &&
+        data.participantNames is map &&
+        data.participantAges is map &&
+        data.participantCities is map &&
+        data.participantPhotoUris is map &&
+        data.participantDisplayIds is map &&
+        data.status is string && data.status in ['ACTIVE', 'PENDING_REQUEST', 'DECLINED'] &&
+        data.initiatedBy is string && data.initiatedBy in data.participants &&
+        data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200 &&
+        !containsMobileNumber(data.lastMessagePreview) &&
+        data.lastMessageType is string && data.lastMessageType in ['NONE', 'TEXT', 'EMOJI', 'IMAGE', 'SYSTEM'] &&
+        data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128 &&
+        data.lastMessageAt is timestamp && data.lastMessageAt <= request.time &&
+        data.unreadCounts is map &&
+        data.typingUsers is map &&
+        data.reportedForReview is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data, cid, mid) {
+      return data.messageId is string && data.messageId == mid &&
+        data.conversationId is string && data.conversationId == cid &&
+        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.receiverId is string && data.receiverId.size() >= 1 && data.receiverId.size() <= 128 &&
+        data.senderId != data.receiverId &&
+        data.type is string && data.type in ['TEXT', 'EMOJI', 'IMAGE', 'SYSTEM'] &&
+        data.text is string && data.text.size() <= 2000 &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 1000)) &&
+        (!('mediaMimeType' in data) || (data.mediaMimeType is string && data.mediaMimeType.size() <= 64)) &&
+        (!('mediaSizeBytes' in data) || (data.mediaSizeBytes is int && data.mediaSizeBytes >= 0 && data.mediaSizeBytes <= 5242880)) &&
+        data.status is string && data.status in ['SENT', 'DELIVERED', 'READ'] &&
+        data.deletedBySender is bool &&
+        data.clientMessageId is string && data.clientMessageId.size() >= 1 && data.clientMessageId.size() <= 64 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        (!('deliveredAt' in data) || data.deliveredAt == null || (data.deliveredAt is timestamp && data.deliveredAt <= request.time)) &&
+        (!('readAt' in data) || data.readAt == null || (data.readAt is timestamp && data.readAt <= request.time)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDatingMatch(data, matchId) {
+      return data.matchId is string && data.matchId == matchId &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.participants[0] is string && data.participants[1] is string &&
+        data.participants[0] != data.participants[1] &&
+        matchId == canonicalPairId(data.participants[0], data.participants[1]) &&
+        data.status is string && data.status in ['MATCHED', 'UNMATCHED'] &&
+        (!('conversationId' in data) || (data.conversationId is string && data.conversationId == matchId)) &&
+        (!('participantNames' in data) || data.participantNames is map) &&
+        (!('participantPhotos' in data) || data.participantPhotos is map) &&
+        (!('participantCities' in data) || data.participantCities is map) &&
+        (!('participantAges' in data) || data.participantAges is map) &&
+        (!('unmatchedByUid' in data) || (data.unmatchedByUid is string && data.unmatchedByUid.size() <= 128)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserChatSettings(data, settingsId) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+        settingsId == (data.userId + '__' + data.conversationId) &&
+        data.muted is bool &&
+        data.hiddenFromInbox is bool &&
+        (!('clearedBefore' in data) || data.clearedBefore == null || (data.clearedBefore is timestamp && data.clearedBefore <= request.time)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPresence(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.online is bool &&
+        data.onlineStatusVisible is bool &&
+        data.lastSeenAt is timestamp && data.lastSeenAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContactSharingRequest(data, reqId) {
+      return data.requestId is string && data.requestId == reqId &&
+        data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+        data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128 &&
+        data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.requesterUid != data.recipientUid &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.requesterUid in data.participants && data.recipientUid in data.participants &&
+        data.requestedField is string && data.requestedField in ['MOBILE_NUMBER', 'SOCIAL_HANDLE'] &&
+        data.status is string && data.status in ['PENDING', 'APPROVED', 'DECLINED', 'REVOKED'] &&
+        data.requesterApproved is bool &&
+        data.recipientApproved is bool &&
+        data.requesterSharedContact is string && data.requesterSharedContact.size() <= 120 &&
+        data.recipientSharedContact is string && data.recipientSharedContact.size() <= 120 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDatingProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        (!('displayUserId' in data) || (data.displayUserId is string && data.displayUserId.size() <= 16)) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40 &&
+        !containsMobileNumber(data.displayName) &&
+        data.age is int && data.age >= 18 && data.age <= 100 &&
+        data.gender is string && data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
+        isValidMaharashtraDistrict(data.district) &&
+        data.state is string && data.state == 'Maharashtra' &&
+        data.bio is string && data.bio.size() <= 400 &&
+        !containsMobileNumber(data.bio) &&
+        (!('occupation' in data) || (data.occupation is string && data.occupation.size() <= 80 && !containsMobileNumber(data.occupation))) &&
+        data.interests is list && data.interests.size() <= 12 &&
+        data.relationshipPreference is string && data.relationshipPreference in [
+          'FRIENDSHIP',
+          'CASUAL_DATING',
+          'SERIOUS_RELATIONSHIP',
+          'LONG_TERM_RELATIONSHIP',
+          'LIFE_PARTNER',
+          'GETTING_TO_KNOW'
+        ] &&
+        data.preferredGender is string && data.preferredGender in ['ANY', 'MALE', 'FEMALE', 'OTHER'] &&
+        data.minimumAge is int && data.minimumAge >= 18 && data.minimumAge <= 95 &&
+        data.maximumAge is int && data.maximumAge >= data.minimumAge && data.maximumAge <= 100 &&
+        data.maximumDistance is int && data.maximumDistance in [0, 5, 10, 25, 50, 100] &&
+        (!('profilePhotoUrl' in data) || data.profilePhotoUrl == null || (data.profilePhotoUrl is string && data.profilePhotoUrl.size() <= 1000)) &&
+        data.photoVisible is bool &&
+        data.avatarColorIndex is int && data.avatarColorIndex >= 0 && data.avatarColorIndex <= 7 &&
+        isValidApproxMaharashtraCoords(data) &&
+        data.datingActive is bool &&
+        data.discoveryEnabled is bool &&
+        data.allowDatingRequests is bool &&
+        data.showIncomingLikesConsent is bool &&
+        data.verified is bool &&
+        data.accountSuspended is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDatingPass(data, passId) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+        data.userId != data.targetUid &&
+        passId == (data.userId + '__' + data.targetUid) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidDatingRequest(data, reqId) {
+      return data.requestId is string && data.requestId == reqId &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.receiverUid is string && data.receiverUid.size() >= 1 && data.receiverUid.size() <= 128 &&
+        data.senderUid != data.receiverUid &&
+        reqId == (data.senderUid + '__' + data.receiverUid) &&
+        data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 40 &&
+        data.receiverDisplayName is string && data.receiverDisplayName.size() >= 1 && data.receiverDisplayName.size() <= 40 &&
+        (!('senderPhotoUrl' in data) || (data.senderPhotoUrl is string && data.senderPhotoUrl.size() <= 1000)) &&
+        (!('receiverPhotoUrl' in data) || (data.receiverPhotoUrl is string && data.receiverPhotoUrl.size() <= 1000)) &&
+        (!('senderCity' in data) || (data.senderCity is string && data.senderCity.size() <= 80)) &&
+        (!('receiverCity' in data) || (data.receiverCity is string && data.receiverCity.size() <= 80)) &&
+        (!('senderAge' in data) || (data.senderAge is int && data.senderAge >= 18 && data.senderAge <= 100)) &&
+        (!('receiverAge' in data) || (data.receiverAge is int && data.receiverAge >= 18 && data.receiverAge <= 100)) &&
+        data.introMessage is string && data.introMessage.size() <= 240 &&
+        !containsMobileNumber(data.introMessage) &&
+        data.status is string && data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDateInvitation(data, invId) {
+      return data.invitationId is string && data.invitationId == invId &&
+        data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 260 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.receiverUid is string && data.receiverUid.size() >= 1 && data.receiverUid.size() <= 128 &&
+        data.senderUid != data.receiverUid &&
+        data.matchId == canonicalPairId(data.senderUid, data.receiverUid) &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.senderUid in data.participants && data.receiverUid in data.participants &&
+        data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 40 &&
+        data.receiverDisplayName is string && data.receiverDisplayName.size() >= 1 && data.receiverDisplayName.size() <= 40 &&
+        data.proposedDate is string && data.proposedDate.size() == 10 && data.proposedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.proposedTime is string && data.proposedTime.size() >= 3 && data.proposedTime.size() <= 32 &&
+        data.venueCategory is string && data.venueCategory in ['CAFE', 'RESTAURANT', 'MALL', 'PUBLIC_PARK', 'OTHER_PUBLIC'] &&
+        data.meetingPlace is string && data.meetingPlace.size() >= 2 && data.meetingPlace.size() <= 120 &&
+        !containsMobileNumber(data.meetingPlace) &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
+        isValidMaharashtraDistrict(data.district) &&
+        data.message is string && data.message.size() <= 300 &&
+        !containsMobileNumber(data.message) &&
+        data.status is string && data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED', 'COMPLETED', 'COUNTER_PROPOSED'] &&
+        data.safetyReminderAcknowledged is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDateInvitationCounterFields(data) {
+      return (!('counterProposedByUid' in data) || (data.counterProposedByUid is string && data.counterProposedByUid.size() <= 128)) &&
+        (!('counterDate' in data) || (data.counterDate is string && data.counterDate.size() <= 10)) &&
+        (!('counterTime' in data) || (data.counterTime is string && data.counterTime.size() <= 32)) &&
+        (!('counterPlace' in data) || (data.counterPlace is string && data.counterPlace.size() <= 120 && !containsMobileNumber(data.counterPlace))) &&
+        (!('counterNote' in data) || (data.counterNote is string && data.counterNote.size() <= 240 && !containsMobileNumber(data.counterNote)));
+    }
+
+    function canUpdateDateInvitation() {
+      let prev = resource.data;
+      let next = request.resource.data;
+      let uid = request.auth.uid;
+      let changed = next.diff(prev).affectedKeys();
+      let isResponder = (prev.status == 'PENDING' && uid == prev.receiverUid) ||
+        (prev.status == 'COUNTER_PROPOSED' && uid != prev.counterProposedByUid);
+      return uid in prev.participants &&
+        next.updatedAt is timestamp && next.updatedAt <= request.time &&
+        next.status is string &&
+        (
+          (
+            next.status == 'CANCELLED' &&
+            prev.status in ['PENDING', 'COUNTER_PROPOSED', 'ACCEPTED'] &&
+            changed.hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            next.status == 'COMPLETED' &&
+            prev.status == 'ACCEPTED' &&
+            changed.hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            next.status == 'REJECTED' &&
+            isResponder &&
+            changed.hasOnly(['status', 'safetyReminderAcknowledged', 'updatedAt'])
+          ) ||
+          (
+            next.status == 'ACCEPTED' &&
+            isResponder &&
+            next.safetyReminderAcknowledged == true &&
+            (
+              (prev.status == 'PENDING' && changed.hasOnly(['status', 'safetyReminderAcknowledged', 'updatedAt'])) ||
+              (
+                prev.status == 'COUNTER_PROPOSED' &&
+                changed.hasOnly(['status', 'proposedDate', 'proposedTime', 'meetingPlace', 'safetyReminderAcknowledged', 'updatedAt']) &&
+                next.proposedDate is string && next.proposedDate.size() == 10 &&
+                next.proposedTime is string && next.proposedTime.size() >= 3 && next.proposedTime.size() <= 32 &&
+                next.meetingPlace is string && next.meetingPlace.size() >= 2 && next.meetingPlace.size() <= 120 &&
+                !containsMobileNumber(next.meetingPlace)
+              )
+            ) &&
+            hasMutualDatingMatch(prev.senderUid, prev.receiverUid) &&
+            !isBlockedBetween(prev.senderUid, prev.receiverUid)
+          ) ||
+          (
+            next.status == 'COUNTER_PROPOSED' &&
+            isResponder &&
+            next.counterProposedByUid == uid &&
+            changed.hasOnly(['status', 'counterProposedByUid', 'counterDate', 'counterTime', 'counterPlace', 'counterNote', 'updatedAt']) &&
+            isValidDateInvitationCounterFields(next) &&
+            hasMutualDatingMatch(prev.senderUid, prev.receiverUid) &&
+            !isBlockedBetween(prev.senderUid, prev.receiverUid)
+          )
+        );
+    }
+
+    function isValidVerificationRequest(data, reqId) {
+      return data.requestId is string && data.requestId == reqId &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
+        isValidMaharashtraDistrict(data.district) &&
+        data.selfiePhotoUrl is string && data.selfiePhotoUrl.size() <= 1000 &&
+        data.retentionNoticeAccepted is bool && data.retentionNoticeAccepted == true &&
+        data.status is string && data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        (!('reviewedByAdminUid' in data) || (data.reviewedByAdminUid is string && data.reviewedByAdminUid.size() <= 128)) &&
+        (!('adminReviewNotes' in data) || (data.adminReviewNotes is string && data.adminReviewNotes.size() <= 300)) &&
+        data.selfieDeletedAfterReview is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection 0: Verified 18+ Maharashtra User Directory Profiles (/users/{userId}) ---
+    // Strictly non-PII (never stores mobile numbers, exact addresses, or GPS coordinates)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (
+          existing().state == 'Maharashtra' &&
+          existing().accountActive == true &&
+          existing().verified18Plus == true
+        )
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.userId == request.auth.uid ||
+        (
+          resource.data.state == 'Maharashtra' &&
+          resource.data.accountActive == true &&
+          resource.data.verified18Plus == true
+        )
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().verified18Plus == true &&
+        incoming().accountActive == true &&
+        incoming().keys().hasAll([
+          'userId', 'internalUserId', 'fullName', 'displayName', 'age', 'gender',
+          'district', 'cityOrVillage', 'state', 'bio', 'photoVisible',
+          'avatarColorIndex', 'verified18Plus', 'accountActive', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'internalUserId', 'displayUserId', 'fullName', 'displayName', 'age', 'gender',
+          'district', 'cityOrVillage', 'state', 'bio', 'photoUri', 'photoVisible',
+          'avatarColorIndex', 'verified18Plus', 'accountActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserDirectoryDoc(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserDirectoryDoc(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().internalUserId == existing().internalUserId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().verified18Plus == true && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayUserId', 'fullName', 'displayName', 'age', 'gender', 'district', 'cityOrVillage',
+              'bio', 'photoUri', 'photoVisible', 'avatarColorIndex', 'accountActive', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- Collection 1: Public Profiles (Strictly Non-PII + Coarse Maharashtra Location Only) ---
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (
+          existing().state == 'Maharashtra' &&
+          existing().accountActive == true &&
+          (!('profileVisibility' in existing()) || existing().profileVisibility != 'HIDDEN')
+        )
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.userId == request.auth.uid ||
+        (
+          resource.data.state == 'Maharashtra' &&
+          resource.data.accountActive == true &&
+          resource.data.locationDiscoveryEnabled == true &&
+          (!('profileVisibility' in resource.data) || resource.data.profileVisibility != 'HIDDEN')
+        )
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().premiumActive == false &&
+        (!('premiumExpiryAt' in incoming()) || incoming().premiumExpiryAt == null) &&
+        (!('additionalPhotoUrls' in incoming()) || incoming().additionalPhotoUrls.size() == 0) &&
+        (!('profileThemeId' in incoming()) || incoming().profileThemeId == 'CLASSIC') &&
+        (!('profileTags' in incoming()) || incoming().profileTags.size() == 0) &&
+        incoming().accountActive == true &&
+        incoming().keys().hasAll([
+          'userId', 'internalUserId', 'displayName', 'age', 'cityOrVillage', 'district', 'state',
+          'gender', 'bio', 'friendshipPreference', 'photoVisible', 'avatarColorIndex',
+          'locationDiscoveryEnabled', 'onlineStatusVisible', 'premiumActive',
+          'accountActive', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'internalUserId', 'displayUserId', 'displayName', 'age', 'city', 'village', 'cityOrVillage',
+          'district', 'state', 'gender', 'bio', 'friendshipPreference', 'photoVisible', 'photoUri',
+          'avatarColorIndex', 'locationDiscoveryEnabled', 'approxLat', 'approxLng', 'locationSource',
+          'onlineStatusVisible', 'premiumActive', 'premiumExpiryAt', 'accountActive',
+          'profileVisibility', 'additionalPhotoUrls', 'profileThemeId', 'profileTags',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidPublicProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (!('internalUserId' in existing()) || incoming().internalUserId == existing().internalUserId) && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().premiumActive == existing().premiumActive &&
+            (
+              (!('premiumExpiryAt' in incoming()) && !('premiumExpiryAt' in existing())) ||
+              incoming().premiumExpiryAt == existing().premiumExpiryAt
+            ) &&
+            (
+              !incoming().diff(existing()).affectedKeys().hasAny(['additionalPhotoUrls', 'profileThemeId', 'profileTags']) ||
+              isPremiumMember(userId)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayUserId', 'displayName', 'age', 'city', 'village', 'cityOrVillage', 'district', 'gender', 'bio',
+              'friendshipPreference', 'photoVisible', 'photoUri', 'avatarColorIndex',
+              'locationDiscoveryEnabled', 'approxLat', 'approxLng', 'locationSource',
+              'onlineStatusVisible', 'accountActive', 'profileVisibility',
+              'additionalPhotoUrls', 'profileThemeId', 'profileTags', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- Collection 2: Private User Data (Strictly Isolated PII) ---
+    match /private_user_data/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().accountStatus == 'ACTIVE' &&
+        (incoming().mobileVerified == false || hasVerifiedPhone(incoming().mobileNumber)) &&
+        incoming().keys().hasAll([
+          'userId', 'internalUserId', 'fullName', 'mobileNumber', 'mobileHash', 'mobileVerified',
+          'dateOfBirth', 'occupation', 'state', 'district', 'cityOrVillage', 'termsAccepted',
+          'privacyAccepted', 'gpsConsentGranted', 'languageCode', 'themeMode',
+          'notificationsEnabled', 'accountStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'internalUserId', 'fullName', 'mobileNumber', 'mobileHash', 'mobileVerified',
+          'dateOfBirth', 'occupation', 'state', 'district', 'city', 'village', 'cityOrVillage',
+          'termsAccepted', 'privacyAccepted', 'gpsConsentGranted', 'preferredDistanceKm',
+          'languageCode', 'themeMode', 'notificationsEnabled', 'hideNotificationPreviews',
+          'datingNotificationsEnabled', 'allowIncomingLikesVisibility',
+          'fcmToken', 'accountStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPrivateUserData(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidPrivateUserData(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (!('internalUserId' in existing()) || incoming().internalUserId == existing().internalUserId) && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            existing().accountStatus != 'SUSPENDED' &&
+            (
+              incoming().mobileVerified == existing().mobileVerified ||
+              (incoming().mobileVerified == true && hasVerifiedPhone(incoming().mobileNumber))
+            ) &&
+            incoming().accountStatus in ['ACTIVE', 'DEACTIVATED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'mobileNumber', 'mobileHash', 'mobileVerified', 'dateOfBirth',
+              'occupation', 'district', 'city', 'village', 'cityOrVillage', 'gpsConsentGranted',
+              'preferredDistanceKm', 'languageCode', 'themeMode', 'notificationsEnabled',
+              'hideNotificationPreviews', 'datingNotificationsEnabled', 'allowIncomingLikesVisibility',
+              'fcmToken', 'accountStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- Collection 3: Hashed Phone Registry (Duplicate Account Prevention) ---
+    match /phone_registry/{phoneHash} {
+      allow get: if isSignedIn() && isValidId(phoneHash) && (
+        isAdmin() || (resource != null && existing().userId == request.auth.uid)
+      );
+
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(phoneHash) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'createdAt']) &&
+        isValidPhoneRegistry(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(phoneHash) && (
+        isAdmin() || (resource != null && existing().userId == request.auth.uid)
+      );
+    }
+
+    // --- Collection 4: Friend Requests (Deterministic ID Prevents Duplicates + Block Guard) ---
+    match /friend_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() ||
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.receiverUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().senderUid == request.auth.uid &&
+        requestId == (request.auth.uid + '__' + incoming().receiverUid) &&
+        incoming().status == 'PENDING' &&
+        !isBlockedBetween(request.auth.uid, incoming().receiverUid) &&
+        incoming().keys().hasAll([
+          'senderUid', 'receiverUid', 'senderDisplayName', 'receiverDisplayName',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'senderUid', 'receiverUid', 'senderDisplayName', 'receiverDisplayName',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidFriendRequest(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidFriendRequest(incoming()) &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().receiverUid == existing().receiverUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) && (
+          isAdmin() ||
+          (
+            existing().receiverUid == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status in ['ACCEPTED', 'REJECTED'] &&
+            !isBlockedBetween(existing().senderUid, existing().receiverUid)
+          ) ||
+          (
+            existing().senderUid == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status == 'CANCELLED'
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() ||
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid
+      );
+    }
+
+    // --- Collection 5: Profile Likes (Deterministic ID Prevents Duplicates) ---
+    match /profile_likes/{likeId} {
+      allow get: if isSignedIn() && isValidId(likeId) && (
+        isAdmin() ||
+        existing().likerUid == request.auth.uid ||
+        existing().targetUid == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.likerUid == request.auth.uid ||
+        (resource.data.targetUid == request.auth.uid && isPremiumMember(request.auth.uid))
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(likeId) &&
+        incoming().likerUid == request.auth.uid &&
+        likeId == (request.auth.uid + '__' + incoming().targetUid) &&
+        !isBlockedBetween(request.auth.uid, incoming().targetUid) &&
+        incoming().keys().hasAll(['likerUid', 'targetUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['likerUid', 'targetUid', 'source', 'createdAt']) &&
+        isValidProfileLike(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(likeId) && (
+        isAdmin() || existing().likerUid == request.auth.uid
+      );
+    }
+
+    // --- Collection 6: User-Scoped Blocks Subcollection ---
+    match /users/{userId}/blocks/{blockedUid} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(blockedUid) && (
+        isOwner(userId) || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidId(blockedUid) &&
+        isOwner(userId) &&
+        incoming().blockerUid == userId &&
+        incoming().blockedUid == blockedUid &&
+        incoming().keys().hasAll(['blockerUid', 'blockedUid', 'blockedDisplayName', 'createdAt']) &&
+        incoming().keys().hasOnly(['blockerUid', 'blockedUid', 'blockedDisplayName', 'createdAt']) &&
+        isValidUserBlock(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(userId) && isValidId(blockedUid) && (
+        isOwner(userId) || isAdmin()
+      );
+    }
+
+    // --- Collection 7: Safety & Moderation Reports ---
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        isAdmin() || existing().reporterUid == request.auth.uid
+      );
+
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().keys().hasAll([
+          'reporterUid', 'reportedUid', 'reportedDisplayName', 'reason',
+          'details', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'reporterUid', 'reportedUid', 'reportedDisplayName', 'reason',
+          'details', 'status', 'conversationId', 'datingInvitationId', 'reportSource',
+          'reportedMessageId', 'reportedMessageSnippet', 'reportedMediaUrl', 'adminNotes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserReport(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(reportId) &&
+        isValidUserReport(incoming()) &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().reportedUid == existing().reportedUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Collection 8: User-Scoped Notifications Subcollection ---
+    match /users/{userId}/notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+
+      allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidId(notificationId) &&
+        incoming().userId == userId &&
+        !containsMobileNumber(incoming().title) &&
+        !containsMobileNumber(incoming().body) &&
+        incoming().keys().hasAll(['userId', 'title', 'body', 'category', 'read', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'title', 'body', 'category', 'read', 'senderUid', 'conversationId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidNotification(incoming()) && (
+          isOwner(userId) ||
+          isAdmin() ||
+          (
+            request.auth.uid != userId &&
+            incoming().read == false &&
+            incoming().category in ['FRIEND', 'CHAT', 'DATING', 'PREMIUM'] &&
+            (!('senderUid' in incoming()) || incoming().senderUid == request.auth.uid) &&
+            !isBlockedBetween(request.auth.uid, userId)
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- Collection 9: Admin Settings ---
+    match /admin_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'app_config';
+
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin() &&
+        isValidId(settingId) &&
+        settingId == 'app_config' &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'appName', 'premiumPriceInr', 'premiumDurationDays', 'paymentRequestsEnabled',
+          'maharashtraOnlyEnforced', 'phonePeDisplayLabel', 'phonePeQrNote', 'updatedByUid', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'appName', 'premiumPriceInr', 'premiumDurationDays', 'paymentRequestsEnabled',
+          'maharashtraOnlyEnforced', 'phonePeDisplayLabel', 'phonePeQrNote',
+          'phonePeUpiId', 'phonePeQrImageUrl', 'updatedByUid', 'updatedAt'
+        ]) &&
+        isValidAdminSettings(incoming());
+
+      allow delete: if false;
+    }
+
+    // --- Collection 10: Immutable Admin Audit Logs ---
+    match /admin_audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().keys().hasAll(['adminUid', 'action', 'targetUserId', 'summary', 'createdAt']) &&
+        incoming().keys().hasOnly(['adminUid', 'action', 'targetUserId', 'summary', 'createdAt']) &&
+        isValidAdminAuditLog(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // --- Collection 11: Admin RBAC Registry ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // --- Collection 12: Private 1-to-1 Conversations (Phase 4 Chat) ---
+    // Zero-trust participant-only access; Admin may read ONLY reported conversations.
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && (
+        request.auth.uid in existing().participants ||
+        (isAdmin() && existing().reportedForReview == true)
+      );
+
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.participants ||
+        (isAdmin() && resource.data.reportedForReview == true)
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(conversationId) &&
+        request.auth.uid in incoming().participants &&
+        incoming().initiatedBy == request.auth.uid &&
+        incoming().reportedForReview == false &&
+        !isBlockedBetween(incoming().participants[0], incoming().participants[1]) &&
+        (
+          incoming().status == 'PENDING_REQUEST' ||
+          (
+            incoming().status == 'ACTIVE' && (
+              hasAcceptedFriendship(incoming().participants[0], incoming().participants[1]) ||
+              hasMutualDatingMatch(incoming().participants[0], incoming().participants[1])
+            )
+          )
+        ) &&
+        incoming().keys().hasAll([
+          'conversationId', 'participants', 'participantNames', 'participantAges',
+          'participantCities', 'participantPhotoUris', 'participantDisplayIds',
+          'status', 'initiatedBy', 'lastMessagePreview', 'lastMessageType',
+          'lastMessageSenderId', 'lastMessageAt', 'unreadCounts', 'typingUsers',
+          'reportedForReview', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'conversationId', 'participants', 'participantNames', 'participantAges',
+          'participantCities', 'participantPhotoUris', 'participantDisplayIds',
+          'status', 'initiatedBy', 'lastMessagePreview', 'lastMessageType',
+          'lastMessageSenderId', 'lastMessageAt', 'unreadCounts', 'typingUsers',
+          'reportedForReview', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidConversation(incoming(), conversationId);
+
+      allow update: if isSignedIn() &&
+        isValidId(conversationId) &&
+        request.auth.uid in existing().participants &&
+        isValidConversation(incoming(), conversationId) &&
+        incoming().conversationId == existing().conversationId &&
+        incoming().participants == existing().participants &&
+        incoming().initiatedBy == existing().initiatedBy &&
+        incoming().createdAt == existing().createdAt && (
+          // Case A: Flagging a conversation as reportedForReview = true (allowed even if blocked/pending)
+          (
+            incoming().reportedForReview == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reportedForReview', 'updatedAt'])
+          ) ||
+          // Case B: Recipient accepting or declining a pending conversation request
+          (
+            existing().status == 'PENDING_REQUEST' &&
+            request.auth.uid != existing().initiatedBy &&
+            incoming().status in ['ACTIVE', 'DECLINED'] &&
+            incoming().reportedForReview == existing().reportedForReview &&
+            (incoming().status == 'DECLINED' || !isBlockedBetween(existing().participants[0], existing().participants[1])) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Case C: Active conversation updates (last message, unread counts, typing indicator, profile snapshots)
+          (
+            existing().status == 'ACTIVE' &&
+            incoming().status == 'ACTIVE' &&
+            incoming().reportedForReview == existing().reportedForReview &&
+            !isBlockedBetween(existing().participants[0], existing().participants[1]) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessagePreview', 'lastMessageType', 'lastMessageSenderId', 'lastMessageAt',
+              'unreadCounts', 'typingUsers', 'participantNames', 'participantAges',
+              'participantCities', 'participantPhotoUris', 'participantDisplayIds', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+
+      // --- Subcollection 12a: Private Messages ---
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && isValidId(conversationId) && (
+          isConversationParticipant(conversationId) ||
+          (isAdmin() && isConversationReported(conversationId))
+        );
+
+        allow create: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isConversationParticipant(conversationId) &&
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.status == 'ACTIVE' &&
+          incoming().senderId == request.auth.uid &&
+          incoming().receiverId in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants &&
+          !isBlockedBetween(incoming().senderId, incoming().receiverId) &&
+          incoming().status == 'SENT' &&
+          incoming().deletedBySender == false &&
+          (
+            incoming().type != 'IMAGE' ||
+            ('mediaUrl' in incoming() && incoming().mediaUrl is string && incoming().mediaUrl.size() > 0)
+          ) &&
+          incoming().keys().hasAll([
+            'messageId', 'conversationId', 'senderId', 'receiverId', 'type', 'text',
+            'status', 'deletedBySender', 'clientMessageId', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'messageId', 'conversationId', 'senderId', 'receiverId', 'type', 'text',
+            'mediaUrl', 'mediaMimeType', 'mediaSizeBytes', 'status', 'deletedBySender',
+            'clientMessageId', 'createdAt', 'deliveredAt', 'readAt', 'updatedAt'
+          ]) &&
+          isValidChatMessage(incoming(), conversationId, messageId);
+
+        allow update: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isConversationParticipant(conversationId) &&
+          isValidChatMessage(incoming(), conversationId, messageId) &&
+          incoming().messageId == existing().messageId &&
+          incoming().conversationId == existing().conversationId &&
+          incoming().senderId == existing().senderId &&
+          incoming().receiverId == existing().receiverId &&
+          incoming().type == existing().type &&
+          incoming().clientMessageId == existing().clientMessageId &&
+          incoming().createdAt == existing().createdAt && (
+            // Sender soft-deleting own message
+            (
+              existing().senderId == request.auth.uid &&
+              incoming().deletedBySender == true &&
+              incoming().text == '' &&
+              (!('mediaUrl' in incoming()) || incoming().mediaUrl == '') &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['deletedBySender', 'text', 'mediaUrl', 'updatedAt'])
+            ) ||
+            // Receiver updating delivery / read receipts
+            (
+              existing().receiverId == request.auth.uid &&
+              incoming().deletedBySender == existing().deletedBySender &&
+              (
+                (existing().status == 'SENT' && incoming().status in ['DELIVERED', 'READ']) ||
+                (existing().status == 'DELIVERED' && incoming().status == 'READ')
+              ) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveredAt', 'readAt', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    // --- Collection 13: Mutual Dating Matches (Requires Server-Verified Mutual Interest) ---
+    match /matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && (
+        request.auth.uid in existing().participants || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.participants || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(matchId) &&
+        request.auth.uid in incoming().participants &&
+        incoming().status == 'MATCHED' &&
+        !isBlockedBetween(incoming().participants[0], incoming().participants[1]) &&
+        hasMutualInterestProof(incoming().participants[0], incoming().participants[1]) &&
+        incoming().keys().hasAll(['matchId', 'participants', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'matchId', 'participants', 'status', 'conversationId',
+          'participantNames', 'participantPhotos', 'participantCities', 'participantAges',
+          'unmatchedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDatingMatch(incoming(), matchId);
+
+      allow update: if isSignedIn() &&
+        isValidId(matchId) &&
+        (request.auth.uid in existing().participants || isAdmin()) &&
+        isValidDatingMatch(incoming(), matchId) &&
+        incoming().matchId == existing().matchId &&
+        incoming().participants == existing().participants &&
+        incoming().createdAt == existing().createdAt && (
+          // Unmatching (either participant or admin)
+          (
+            incoming().status == 'UNMATCHED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'unmatchedByUid', 'updatedAt'])
+          ) ||
+          // Re-matching only if mutual interest proof still exists and not blocked
+          (
+            incoming().status == 'MATCHED' &&
+            !isBlockedBetween(existing().participants[0], existing().participants[1]) &&
+            hasMutualInterestProof(existing().participants[0], existing().participants[1]) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'conversationId', 'participantNames', 'participantPhotos',
+              'participantCities', 'participantAges', 'unmatchedByUid', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection 14: Per-User Chat Settings (Mute, Clear History, Hide) ---
+    match /user_chat_settings/{settingsId} {
+      allow get: if isSignedIn() && isValidId(settingsId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+
+      allow create, update: if isSignedIn() &&
+        isValidId(settingsId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'conversationId', 'muted', 'hiddenFromInbox', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'conversationId', 'muted', 'hiddenFromInbox', 'clearedBefore', 'updatedAt']) &&
+        isValidUserChatSettings(incoming(), settingsId);
+
+      allow delete: if isSignedIn() && isValidId(settingsId) && existing().userId == request.auth.uid;
+    }
+
+    // --- Collection 15: Consent-Gated Online Presence ---
+    match /presence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId) || isAdmin() || existing().onlineStatusVisible == true
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid || resource.data.onlineStatusVisible == true
+      );
+
+      allow create, update: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'online', 'onlineStatusVisible', 'lastSeenAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'online', 'onlineStatusVisible', 'lastSeenAt', 'updatedAt']) &&
+        isValidPresence(incoming(), userId);
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- Collection 16: Mutual-Consent Premium Contact Sharing Requests ---
+    // Premium never auto-unlocks private info; explicit approval from BOTH users required.
+    match /contact_sharing_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        request.auth.uid in existing().participants || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.participants || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().requesterUid == request.auth.uid &&
+        isConversationParticipant(incoming().conversationId) &&
+        isPremiumMember(request.auth.uid) &&
+        !isBlockedBetween(incoming().requesterUid, incoming().recipientUid) &&
+        incoming().status == 'PENDING' &&
+        incoming().requesterApproved == true &&
+        incoming().recipientApproved == false &&
+        incoming().recipientSharedContact == '' &&
+        incoming().keys().hasAll([
+          'requestId', 'conversationId', 'requesterUid', 'recipientUid', 'participants',
+          'requestedField', 'status', 'requesterApproved', 'recipientApproved',
+          'requesterSharedContact', 'recipientSharedContact', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'requestId', 'conversationId', 'requesterUid', 'recipientUid', 'participants',
+          'requestedField', 'status', 'requesterApproved', 'recipientApproved',
+          'requesterSharedContact', 'recipientSharedContact', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidContactSharingRequest(incoming(), requestId);
+
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        request.auth.uid in existing().participants &&
+        isValidContactSharingRequest(incoming(), requestId) &&
+        incoming().requestId == existing().requestId &&
+        incoming().conversationId == existing().conversationId &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().participants == existing().participants &&
+        incoming().requestedField == existing().requestedField &&
+        incoming().createdAt == existing().createdAt && (
+          // Recipient approves or declines PENDING request
+          (
+            existing().status == 'PENDING' &&
+            request.auth.uid == existing().recipientUid &&
+            incoming().requesterApproved == existing().requesterApproved &&
+            incoming().requesterSharedContact == existing().requesterSharedContact && (
+              (
+                incoming().status == 'APPROVED' &&
+                incoming().recipientApproved == true &&
+                !isBlockedBetween(existing().requesterUid, existing().recipientUid) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recipientApproved', 'recipientSharedContact', 'updatedAt'])
+              ) ||
+              (
+                incoming().status == 'DECLINED' &&
+                incoming().recipientApproved == false &&
+                incoming().recipientSharedContact == '' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recipientApproved', 'recipientSharedContact', 'updatedAt'])
+              )
+            )
+          ) ||
+          // Either participant instantly revokes a PENDING or APPROVED share (clearing shared contacts)
+          (
+            existing().status in ['PENDING', 'APPROVED'] &&
+            incoming().status == 'REVOKED' &&
+            incoming().requesterSharedContact == '' &&
+            incoming().recipientSharedContact == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'requesterSharedContact', 'recipientSharedContact', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection 17: Phase 5 Opt-In Maharashtra Dating Profiles (/dating_profiles/{userId}) ---
+    // Strictly non-PII; verified & accountSuspended are ADMIN-ONLY fields.
+    match /dating_profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (
+          existing().state == 'Maharashtra' &&
+          existing().datingActive == true &&
+          existing().accountSuspended == false
+        )
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.userId == request.auth.uid ||
+        (
+          resource.data.state == 'Maharashtra' &&
+          resource.data.datingActive == true &&
+          resource.data.discoveryEnabled == true &&
+          resource.data.accountSuspended == false
+        )
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().verified == false &&
+        incoming().accountSuspended == false &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'age', 'gender', 'city', 'district', 'state', 'bio',
+          'interests', 'relationshipPreference', 'preferredGender', 'minimumAge', 'maximumAge',
+          'maximumDistance', 'photoVisible', 'avatarColorIndex', 'datingActive',
+          'discoveryEnabled', 'allowDatingRequests', 'showIncomingLikesConsent',
+          'verified', 'accountSuspended', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayUserId', 'displayName', 'age', 'gender', 'city', 'district', 'state',
+          'bio', 'occupation', 'interests', 'relationshipPreference', 'preferredGender',
+          'minimumAge', 'maximumAge', 'maximumDistance', 'profilePhotoUrl', 'photoVisible',
+          'avatarColorIndex', 'approxLat', 'approxLng', 'locationSource', 'datingActive',
+          'discoveryEnabled', 'allowDatingRequests', 'showIncomingLikesConsent',
+          'verified', 'accountSuspended', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDatingProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidDatingProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            existing().accountSuspended == false &&
+            incoming().verified == existing().verified &&
+            incoming().accountSuspended == existing().accountSuspended &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayUserId', 'displayName', 'age', 'gender', 'city', 'district',
+              'bio', 'occupation', 'interests', 'relationshipPreference', 'preferredGender',
+              'minimumAge', 'maximumAge', 'maximumDistance', 'profilePhotoUrl', 'photoVisible',
+              'avatarColorIndex', 'approxLat', 'approxLng', 'locationSource', 'datingActive',
+              'discoveryEnabled', 'allowDatingRequests', 'showIncomingLikesConsent', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- Collection 18: Passed Dating Profiles (Owner-Scoped) ---
+    match /dating_passes/{passId} {
+      allow get: if isSignedIn() && isValidId(passId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(passId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'targetUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'targetUid', 'createdAt']) &&
+        isValidDatingPass(incoming(), passId);
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(passId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- Collection 19: Deterministic Dating Requests ({senderUid}__{receiverUid}) ---
+    match /dating_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() ||
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.receiverUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        !isBlockedBetween(request.auth.uid, incoming().receiverUid) &&
+        (
+          !exists(/databases/$(database)/documents/dating_profiles/$(incoming().receiverUid)) ||
+          (
+            get(/databases/$(database)/documents/dating_profiles/$(incoming().receiverUid)).data.datingActive == true &&
+            get(/databases/$(database)/documents/dating_profiles/$(incoming().receiverUid)).data.allowDatingRequests == true &&
+            get(/databases/$(database)/documents/dating_profiles/$(incoming().receiverUid)).data.accountSuspended == false
+          )
+        ) &&
+        incoming().keys().hasAll([
+          'requestId', 'senderUid', 'receiverUid', 'senderDisplayName', 'receiverDisplayName',
+          'introMessage', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'requestId', 'senderUid', 'receiverUid', 'senderDisplayName', 'senderPhotoUrl',
+          'senderCity', 'senderAge', 'receiverDisplayName', 'receiverPhotoUrl', 'receiverCity',
+          'receiverAge', 'introMessage', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDatingRequest(incoming(), requestId);
+
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidDatingRequest(incoming(), requestId) &&
+        incoming().requestId == existing().requestId &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().receiverUid == existing().receiverUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) && (
+          isAdmin() ||
+          (
+            existing().receiverUid == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status in ['ACCEPTED', 'REJECTED'] &&
+            (incoming().status == 'REJECTED' || !isBlockedBetween(existing().senderUid, existing().receiverUid))
+          ) ||
+          (
+            existing().senderUid == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status == 'CANCELLED'
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() ||
+        existing().senderUid == request.auth.uid ||
+        existing().receiverUid == request.auth.uid
+      );
+    }
+
+    // --- Collection 20: Consent-Based Public-Venue Date Invitations ---
+    // Strictly requires an active mutual dating match & explicit acceptance (never auto-confirmed).
+    match /dating_invitations/{invitationId} {
+      allow get: if isSignedIn() && isValidId(invitationId) && (
+        request.auth.uid in existing().participants || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.participants || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(invitationId) &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().safetyReminderAcknowledged == true &&
+        hasMutualDatingMatch(incoming().senderUid, incoming().receiverUid) &&
+        !isBlockedBetween(incoming().senderUid, incoming().receiverUid) &&
+        incoming().keys().hasAll([
+          'invitationId', 'matchId', 'senderUid', 'receiverUid', 'participants',
+          'senderDisplayName', 'receiverDisplayName', 'proposedDate', 'proposedTime',
+          'venueCategory', 'meetingPlace', 'city', 'district', 'message', 'status',
+          'safetyReminderAcknowledged', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'invitationId', 'matchId', 'senderUid', 'receiverUid', 'participants',
+          'senderDisplayName', 'receiverDisplayName', 'proposedDate', 'proposedTime',
+          'venueCategory', 'meetingPlace', 'city', 'district', 'message', 'status',
+          'safetyReminderAcknowledged', 'counterProposedByUid', 'counterDate',
+          'counterTime', 'counterPlace', 'counterNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDateInvitation(incoming(), invitationId);
+
+      allow update: if isSignedIn() &&
+        isValidId(invitationId) &&
+        canUpdateDateInvitation();
+
+      allow delete: if false;
+    }
+
+    // --- Collection 21: Profile Selfie Verification Requests (Owner + Admin Only) ---
+    match /profile_verification_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().retentionNoticeAccepted == true &&
+        incoming().selfieDeletedAfterReview == false &&
+        incoming().selfiePhotoUrl.size() > 0 &&
+        incoming().keys().hasAll([
+          'requestId', 'userId', 'displayName', 'city', 'district', 'selfiePhotoUrl',
+          'retentionNoticeAccepted', 'status', 'selfieDeletedAfterReview', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'requestId', 'userId', 'displayName', 'city', 'district', 'selfiePhotoUrl',
+          'retentionNoticeAccepted', 'status', 'reviewedByAdminUid', 'adminReviewNotes',
+          'selfieDeletedAfterReview', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidVerificationRequest(incoming(), requestId);
+
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidVerificationRequest(incoming(), requestId) &&
+        incoming().requestId == existing().requestId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().status in ['APPROVED', 'REJECTED'] &&
+        incoming().reviewedByAdminUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByAdminUid', 'adminReviewNotes',
+          'selfieDeletedAfterReview', 'selfiePhotoUrl', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(requestId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- Collection 22: Phase 6 Authoritative Premium Entitlements (/premium_entitlements/{userId}) ---
+    // Strictly Admin-writable only; enforced with expiryTimestamp > request.time across all locked features.
+    match /premium_entitlements/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create, update: if isAdmin() &&
+        isValidId(userId) &&
+        incoming().userId == userId &&
+        incoming().isPremium is bool &&
+        incoming().approved is bool &&
+        incoming().active is bool &&
+        incoming().suspended is bool &&
+        incoming().planName is string && incoming().planName.size() <= 80 &&
+        incoming().amountInr is int && incoming().amountInr >= 0 && incoming().amountInr <= 10000 &&
+        incoming().durationDays is int && incoming().durationDays >= 1 && incoming().durationDays <= 365 &&
+        (!('startTimestamp' in incoming()) || incoming().startTimestamp == null || incoming().startTimestamp is timestamp) &&
+        (!('expiryTimestamp' in incoming()) || incoming().expiryTimestamp == null || incoming().expiryTimestamp is timestamp) &&
+        incoming().subscriptionId is string && incoming().subscriptionId.size() <= 128 &&
+        incoming().lastPaymentRequestId is string && incoming().lastPaymentRequestId.size() <= 128 &&
+        incoming().reminder3dSent is bool &&
+        incoming().reminder1dSent is bool &&
+        incoming().expiredNotified is bool &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().keys().hasAll([
+          'userId', 'isPremium', 'approved', 'active', 'suspended', 'planName',
+          'amountInr', 'durationDays', 'subscriptionId', 'lastPaymentRequestId',
+          'reminder3dSent', 'reminder1dSent', 'expiredNotified', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'isPremium', 'approved', 'active', 'suspended', 'planName',
+          'amountInr', 'durationDays', 'startTimestamp', 'expiryTimestamp',
+          'subscriptionId', 'lastPaymentRequestId', 'reminder3dSent',
+          'reminder1dSent', 'expiredNotified', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() || isOwner(userId);
+    }
+
+    // --- Collection 23: Phase 6 Premium Subscriptions (/premium_subscriptions/{subscriptionId}) ---
+    match /premium_subscriptions/{subscriptionId} {
+      allow get: if isSignedIn() && isValidId(subscriptionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(subscriptionId);
+    }
+
+    // --- Collection 24: Phase 6 & 7 Manual PhonePe QR Payment Requests ---
+    match /premium_payment_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().requestId == requestId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status in ['PENDING', 'SUBMITTED', 'PENDING_VERIFICATION'] &&
+        incoming().paymentMethod == 'PHONEPE_QR' &&
+        (!('paymentPurpose' in incoming()) || incoming().paymentPurpose == 'PREMIUM_SUBSCRIPTION') &&
+        incoming().amountInr is int && incoming().amountInr >= 1 && incoming().amountInr <= 10000 &&
+        incoming().durationDays is int && incoming().durationDays >= 1 && incoming().durationDays <= 365 &&
+        incoming().utrNumber is string && incoming().utrNumber.matches('^[A-Za-z0-9_\\-]{6,32}$') &&
+        incoming().utrHash is string && incoming().utrHash.matches('^[a-zA-Z0-9_]{16,96}$') &&
+        incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 60 &&
+        incoming().planName is string && incoming().planName.size() >= 1 && incoming().planName.size() <= 80 &&
+        (!('userNotes' in incoming()) || (incoming().userNotes is string && incoming().userNotes.size() <= 300 && !containsMobileNumber(incoming().userNotes))) &&
+        (!('receiptImageUrl' in incoming()) || (incoming().receiptImageUrl is string && incoming().receiptImageUrl.size() <= 1000)) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().keys().hasAll([
+          'requestId', 'userId', 'displayName', 'planName', 'amountInr', 'durationDays',
+          'utrNumber', 'utrHash', 'paymentMethod', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'requestId', 'userId', 'displayUserId', 'displayName', 'planName', 'amountInr',
+          'durationDays', 'utrNumber', 'utrHash', 'payerName', 'receiptImageUrl',
+          'paymentMethod', 'paymentPurpose', 'status', 'userNotes', 'adminNotes',
+          'rejectionReason', 'reviewedByAdminUid', 'subscriptionId', 'verifiedAt',
+          'cancelledAt', 'cancelledByUid', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isValidId(requestId) && (
+        (
+          isAdmin() &&
+          incoming().requestId == existing().requestId &&
+          incoming().userId == existing().userId &&
+          incoming().utrHash == existing().utrHash &&
+          incoming().amountInr == existing().amountInr &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().status in ['PENDING', 'SUBMITTED', 'PENDING_VERIFICATION', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'EXPIRED', 'CANCELLED'] &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'adminNotes', 'rejectionReason', 'reviewedByAdminUid',
+            'subscriptionId', 'verifiedAt', 'updatedAt'
+          ])
+        ) ||
+        (
+          isOwner(existing().userId) &&
+          existing().status in ['PENDING', 'SUBMITTED', 'PENDING_VERIFICATION'] &&
+          incoming().status == 'CANCELLED' &&
+          incoming().cancelledByUid == request.auth.uid &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'cancelledAt', 'cancelledByUid', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // --- Collection 25: Phase 6 & 7 Premium Payment History ---
+    match /premium_payment_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(historyId) && (
+        isAdmin() ||
+        (
+          incoming().historyId == historyId &&
+          incoming().userId == request.auth.uid &&
+          incoming().status in ['PENDING', 'SUBMITTED', 'PENDING_VERIFICATION'] &&
+          (!('paymentPurpose' in incoming()) || incoming().paymentPurpose == 'PREMIUM_SUBSCRIPTION') &&
+          incoming().amountInr is int && incoming().amountInr >= 1 &&
+          incoming().utrNumber is string && incoming().utrNumber.size() >= 6 &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        )
+      );
+
+      allow update: if isValidId(historyId) && (
+        isAdmin() ||
+        (
+          isOwner(existing().userId) &&
+          existing().status in ['PENDING', 'SUBMITTED', 'PENDING_VERIFICATION'] &&
+          incoming().status == 'CANCELLED' &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(historyId);
+    }
+
+    // --- Collection 26: Duplicate UTR Prevention Registry ---
+    match /utr_registry/{utrHash} {
+      allow get: if isSignedIn() && isValidId(utrHash);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(utrHash) &&
+        incoming().userId == request.auth.uid &&
+        incoming().utrHash == utrHash &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().keys().hasAll(['userId', 'utrHash', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'utrHash', 'createdAt']);
+
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // --- Collection 27: Phase 6 Profile Visitors (Strict Premium Read Lock) ---
+    match /profile_visitors/{visitId} {
+      allow get: if isSignedIn() && isValidId(visitId) && (
+        isAdmin() ||
+        existing().visitorUid == request.auth.uid ||
+        (existing().targetUid == request.auth.uid && isPremiumMember(request.auth.uid))
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.targetUid == request.auth.uid && isPremiumMember(request.auth.uid))
+      );
+
+      allow create, update: if isSignedIn() &&
+        isValidId(visitId) &&
+        incoming().visitId == visitId &&
+        visitId == (incoming().targetUid + '__' + request.auth.uid) &&
+        incoming().visitorUid == request.auth.uid &&
+        incoming().targetUid is string && incoming().targetUid.size() >= 1 &&
+        incoming().visitorUid != incoming().targetUid &&
+        !isBlockedBetween(request.auth.uid, incoming().targetUid) &&
+        incoming().visitorDisplayName is string && incoming().visitorDisplayName.size() >= 1 && incoming().visitorDisplayName.size() <= 40 &&
+        !containsMobileNumber(incoming().visitorDisplayName) &&
+        incoming().visitedAt is timestamp && incoming().visitedAt <= request.time &&
+        incoming().keys().hasAll([
+          'visitId', 'targetUid', 'visitorUid', 'visitorDisplayName',
+          'visitorAge', 'visitorCity', 'visitorDistrict', 'visitedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'visitId', 'targetUid', 'visitorUid', 'visitorDisplayName', 'visitorAge',
+          'visitorCity', 'visitorDistrict', 'visitorPhotoUrl', 'visitorVerified',
+          'visitorPremium', 'visitedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(visitId) && (
+        isAdmin() || existing().visitorUid == request.auth.uid || existing().targetUid == request.auth.uid
+      );
+    }
+
+    // --- Collection 28: Phase 6 Priority Premium Support Requests ---
+    match /premium_support_requests/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (
+        isAdmin() || (existing().userId == request.auth.uid && isPremiumMember(request.auth.uid))
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() || (resource.data.userId == request.auth.uid && isPremiumMember(request.auth.uid))
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(ticketId) &&
+        incoming().ticketId == ticketId &&
+        incoming().userId == request.auth.uid &&
+        isPremiumMember(request.auth.uid) &&
+        incoming().status == 'OPEN' &&
+        incoming().subject is string && incoming().subject.size() >= 3 && incoming().subject.size() <= 120 &&
+        incoming().message is string && incoming().message.size() >= 5 && incoming().message.size() <= 1000 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().keys().hasAll([
+          'ticketId', 'userId', 'displayName', 'category', 'subject', 'message',
+          'priority', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ticketId', 'userId', 'displayName', 'category', 'subject', 'message',
+          'priority', 'status', 'adminReply', 'respondedByAdminUid', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update, delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // --- Collection 29: Standard Help, Problem & Suspicious Activity Support Tickets ---
+    match /support_tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(ticketId) &&
+        incoming().ticketId == ticketId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().subject is string && incoming().subject.size() >= 3 && incoming().subject.size() <= 120 &&
+        incoming().message is string && incoming().message.size() >= 5 && incoming().message.size() <= 1000 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isAdmin() && isValidId(ticketId);
+      allow delete: if isSignedIn() && isValidId(ticketId) && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    // --- Collections 30-34: Phase 6 User Settings & Granular Preference Documents (Owner-Isolated) ---
+    match /user_settings/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+        incoming().userId == userId &&
+        incoming().languageCode in ['en', 'mr', 'hi'] &&
+        incoming().themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /language_preferences/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+        incoming().userId == userId &&
+        incoming().languageCode in ['en', 'mr', 'hi'] &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /theme_preferences/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+        incoming().userId == userId &&
+        incoming().themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /privacy_preferences/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+        incoming().userId == userId &&
+        incoming().profileVisibility in ['PUBLIC', 'LIMITED', 'HIDDEN'] &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /notification_preferences/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+        incoming().userId == userId &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // --- Collection 35: Phase 7 Payment Audit Logs (Append-Only; Admin or Owner Submission Trace) ---
+    match /payment_audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(logId) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().eventType is string && incoming().eventType.size() >= 2 && incoming().eventType.size() <= 80 &&
+        (
+          isAdmin() ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().actorUid == request.auth.uid &&
+            incoming().actorRole == 'USER' &&
+            incoming().eventType in ['PAYMENT_SUBMITTED', 'PAYMENT_CANCELLED']
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // --- Collection 36: Phase 7 Admin Payment Actions Ledger (Strictly Admin-Only & Immutable) ---
+    match /admin_payment_actions/{actionId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isAdmin() && isValidId(actionId) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().decision in ['UNDER_REVIEW', 'APPROVED', 'REJECTED', 'EXPIRED'] &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow update, delete: if false;
+    }
+
+    // --- Collections 37-52: Phase 8 Complete Isolated Massage Services Module ---
+    // Never mixes with Premium subscriptions (PREMIUM_SUBSCRIPTION) or Friendship/Dating profiles.
+    match /massage_categories/{categoryId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(categoryId) &&
+        incoming().categoryId == categoryId &&
+        incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 80 &&
+        incoming().active is bool &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /massage_services/{serviceId} {
+      allow get: if isSignedIn() && isValidId(serviceId) && (
+        isAdmin() ||
+        existing().providerUserId == request.auth.uid ||
+        (existing().active == true && existing().moderatedStatus == 'APPROVED')
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.providerUserId == request.auth.uid ||
+        (resource.data.active == true && resource.data.moderatedStatus == 'APPROVED')
+      );
+
+      allow create: if isSignedIn() && isValidId(serviceId) && (
+        isAdmin() ||
+        (
+          incoming().serviceId == serviceId &&
+          incoming().providerUserId == request.auth.uid &&
+          incoming().providerId is string &&
+          get(/databases/$(database)/documents/massage_providers/$(incoming().providerId)).data.userId == request.auth.uid &&
+          get(/databases/$(database)/documents/massage_providers/$(incoming().providerId)).data.verificationStatus in ['VERIFIED', 'APPROVED'] &&
+          incoming().moderatedStatus == 'APPROVED' &&
+          incoming().priceInr is int && incoming().priceInr >= 199 && incoming().priceInr <= 50000 &&
+          incoming().durationMinutes is int && incoming().durationMinutes >= 15 && incoming().durationMinutes <= 240 &&
+          !('personalPhone' in incoming()) &&
+          !('residentialAddress' in incoming()) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        )
+      );
+
+      allow update: if isValidId(serviceId) && (
+        isAdmin() ||
+        (
+          isOwner(existing().providerUserId) &&
+          incoming().providerUserId == existing().providerUserId &&
+          incoming().providerId == existing().providerId &&
+          incoming().moderatedStatus == existing().moderatedStatus &&
+          incoming().priceInr is int && incoming().priceInr >= 199 && incoming().priceInr <= 50000 &&
+          incoming().durationMinutes is int && incoming().durationMinutes >= 15 && incoming().durationMinutes <= 240 &&
+          !('personalPhone' in incoming()) &&
+          !('residentialAddress' in incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        )
+      );
+
+      allow delete: if isAdmin() || (isSignedIn() && existing().providerUserId == request.auth.uid);
+    }
+
+    match /massage_providers/{providerId} {
+      allow get: if isSignedIn() && isValidId(providerId) && (
+        isAdmin() ||
+        existing().userId == request.auth.uid ||
+        (
+          existing().verificationStatus in ['VERIFIED', 'APPROVED'] &&
+          (!('accountActive' in existing()) || existing().accountActive == true)
+        )
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.userId == request.auth.uid ||
+        (
+          resource.data.verificationStatus in ['VERIFIED', 'APPROVED'] &&
+          (!('accountActive' in resource.data) || resource.data.accountActive == true)
+        )
+      );
+
+      allow create: if isSignedIn() && isValidId(providerId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().verificationStatus in ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW'] &&
+        !('personalPhone' in incoming()) &&
+        !('residentialAddress' in incoming()) &&
+        incoming().state == 'Maharashtra' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isValidId(providerId) && (
+        isAdmin() ||
+        (
+          isOwner(existing().userId) &&
+          incoming().userId == existing().userId &&
+          incoming().verificationStatus == existing().verificationStatus &&
+          !('personalPhone' in incoming()) &&
+          !('residentialAddress' in incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /massage_provider_applications/{applicationId} {
+      allow get: if isSignedIn() && isValidId(applicationId) && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(applicationId) &&
+        incoming().applicationId == applicationId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status in ['DRAFT', 'SUBMITTED'] &&
+        !('personalPhone' in incoming()) &&
+        !('residentialAddress' in incoming()) &&
+        incoming().state == 'Maharashtra' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isValidId(applicationId) && (
+        isAdmin() ||
+        (
+          isOwner(existing().userId) &&
+          existing().status in ['DRAFT', 'SUBMITTED', 'REJECTED'] &&
+          incoming().status in ['DRAFT', 'SUBMITTED'] &&
+          incoming().userId == existing().userId &&
+          !('personalPhone' in incoming()) &&
+          !('residentialAddress' in incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /massage_provider_documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(docId) &&
+        incoming().docId == docId &&
+        incoming().userId == request.auth.uid &&
+        incoming().verificationStatus == 'PENDING' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+    }
+
+    match /massage_availability/{availabilityId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(availabilityId) && (
+        isAdmin() || incoming().userId == request.auth.uid
+      ) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+    }
+
+    match /massage_slot_locks/{lockId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(lockId) &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().status == 'LOCKED' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if isAdmin() || (
+        isSignedIn() &&
+        (existing().customerUid == request.auth.uid || existing().providerUid == request.auth.uid)
+      );
+    }
+
+    match /massage_bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        isAdmin() ||
+        existing().customerUid == request.auth.uid ||
+        existing().providerUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.customerUid == request.auth.uid ||
+        resource.data.providerUid == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(bookingId) &&
+        incoming().bookingId == bookingId &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().paymentPurpose == 'MASSAGE_BOOKING' &&
+        incoming().bookingStatus in ['REQUESTED', 'AWAITING_PROVIDER_CONFIRMATION'] &&
+        incoming().paymentStatus == 'UNPAID' &&
+        incoming().consentAccepted == true &&
+        incoming().servicePriceInr is int && incoming().servicePriceInr > 0 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isValidId(bookingId) && (
+        isAdmin() ||
+        (
+          isOwner(existing().customerUid) &&
+          incoming().customerUid == existing().customerUid &&
+          incoming().providerUid == existing().providerUid &&
+          incoming().servicePriceInr == existing().servicePriceInr &&
+          incoming().paymentPurpose == 'MASSAGE_BOOKING' &&
+          incoming().paymentStatus != 'PAID' &&
+          incoming().paymentStatus != 'REFUNDED' &&
+          incoming().bookingStatus in [
+            'REQUESTED', 'AWAITING_PROVIDER_CONFIRMATION',
+            'PAYMENT_PENDING', 'CANCELLED', 'REFUND_REQUESTED'
+          ] &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        ) ||
+        (
+          isOwner(existing().providerUid) &&
+          incoming().customerUid == existing().customerUid &&
+          incoming().providerUid == existing().providerUid &&
+          incoming().servicePriceInr == existing().servicePriceInr &&
+          incoming().paymentPurpose == 'MASSAGE_BOOKING' &&
+          incoming().paymentStatus == existing().paymentStatus &&
+          incoming().bookingStatus in [
+            'AWAITING_PROVIDER_CONFIRMATION', 'CONFIRMED',
+            'REJECTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'
+          ] &&
+          !(incoming().bookingStatus in ['IN_PROGRESS', 'COMPLETED'] && existing().paymentStatus != 'PAID') &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /massage_payment_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() || existing().customerUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.customerUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(requestId) &&
+        incoming().requestId == requestId &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().paymentPurpose == 'MASSAGE_BOOKING' &&
+        incoming().paymentMethod == 'PHONEPE_QR' &&
+        incoming().status in ['SUBMITTED', 'PENDING_VERIFICATION'] &&
+        incoming().amountInr is int && incoming().amountInr > 0 && incoming().amountInr <= 50000 &&
+        incoming().utrNumber is string && incoming().utrNumber.matches('^[A-Za-z0-9_\\-]{6,32}$') &&
+        incoming().utrHash is string && incoming().utrHash.matches('^[a-zA-Z0-9_]{16,96}$') &&
+        incoming().receiptImageUrl is string && incoming().receiptImageUrl.size() > 0 &&
+        (!('userNotes' in incoming()) || (incoming().userNotes is string && incoming().userNotes.size() <= 300 && !containsMobileNumber(incoming().userNotes))) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isValidId(requestId) && (
+        isAdmin() ||
+        (
+          isOwner(existing().customerUid) &&
+          existing().status in ['SUBMITTED', 'PENDING_VERIFICATION'] &&
+          incoming().status == 'CANCELLED' &&
+          incoming().cancelledByUid == request.auth.uid &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'cancelledAt', 'cancelledByUid', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /massage_payment_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) && (
+        isAdmin() || existing().customerUid == request.auth.uid || existing().providerUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.customerUid == request.auth.uid || resource.data.providerUid == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        isSignedIn() && isValidId(historyId) &&
+        incoming().historyId == historyId &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().paymentPurpose == 'MASSAGE_BOOKING' &&
+        incoming().status in ['SUBMITTED', 'PENDING_VERIFICATION'] &&
+        incoming().amountInr is int && incoming().amountInr > 0 &&
+        incoming().utrNumber is string && incoming().utrNumber.size() >= 6 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+      );
+      allow update: if isAdmin() || (
+        isValidId(historyId) && isOwner(existing().customerUid) &&
+        existing().status in ['SUBMITTED', 'PENDING_VERIFICATION'] &&
+        incoming().status == 'CANCELLED' &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /massage_utr_registry/{utrHash} {
+      allow get: if isSignedIn() && isValidId(utrHash);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(utrHash) &&
+        incoming().userId == request.auth.uid &&
+        incoming().utrHash == utrHash &&
+        incoming().paymentPurpose == 'MASSAGE_BOOKING' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /massage_reviews/{reviewId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(reviewId) &&
+        incoming().reviewerUid == request.auth.uid &&
+        incoming().bookingId is string &&
+        get(/databases/$(database)/documents/massage_bookings/$(incoming().bookingId)).data.customerUid == request.auth.uid &&
+        get(/databases/$(database)/documents/massage_bookings/$(incoming().bookingId)).data.bookingStatus == 'COMPLETED' &&
+        incoming().rating is int && incoming().rating >= 1 && incoming().rating <= 5 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isValidId(reviewId) && (
+        isAdmin() ||
+        (
+          isOwner(existing().reviewerUid) &&
+          incoming().reviewerUid == existing().reviewerUid &&
+          incoming().bookingId == existing().bookingId &&
+          incoming().rating is int && incoming().rating >= 1 && incoming().rating <= 5 &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+        )
+      );
+      allow delete: if isSignedIn() && (isAdmin() || existing().reviewerUid == request.auth.uid);
+    }
+
+    match /massage_reports/{reportId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(reportId) &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /massage_blocks/{blockId} {
+      allow get: if isSignedIn() && isValidId(blockId) && (
+        isAdmin() || existing().blockerUid == request.auth.uid || existing().blockedUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (isAdmin() || resource.data.blockerUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(blockId) &&
+        incoming().blockerUid == request.auth.uid &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && (isAdmin() || existing().blockerUid == request.auth.uid);
+    }
+
+    match /massage_refund_requests/{refundId} {
+      allow get: if isSignedIn() && isValidId(refundId) && (
+        isAdmin() || existing().customerUid == request.auth.uid || existing().providerUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.customerUid == request.auth.uid || resource.data.providerUid == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(refundId) &&
+        incoming().refundId == refundId &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().status == 'REQUESTED' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /massage_admin_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if false;
+    }
+
+    match /massage_settings/{settingId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
+  }
+}

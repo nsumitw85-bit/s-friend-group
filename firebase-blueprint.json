@@ -1,0 +1,1334 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Publicly visible non-PII user profile for Maharashtra adult members (18+). Never stores mobile numbers, DOB, occupation, or exact addresses/GPS coordinates.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "internalUserId": {
+          "type": "string",
+          "description": "Unique internal member identifier (e.g. SFG-MH-XXXXXX) used instead of phone numbers."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name or chosen username (2-40 chars)."
+        },
+        "age": {
+          "type": "integer",
+          "description": "Verified adult age (18-100)."
+        },
+        "city": {
+          "type": "string",
+          "description": "Current city in Maharashtra (0-60 chars)."
+        },
+        "village": {
+          "type": "string",
+          "description": "Current village or locality in Maharashtra (0-60 chars)."
+        },
+        "cityOrVillage": {
+          "type": "string",
+          "description": "Combined display label for city/village (1-80 chars)."
+        },
+        "district": {
+          "type": "string",
+          "description": "One of the 36 official Maharashtra districts (1-50 chars)."
+        },
+        "state": {
+          "type": "string",
+          "description": "State restricted exclusively to Maharashtra.",
+          "enum": ["Maharashtra"]
+        },
+        "gender": {
+          "type": "string",
+          "description": "User gender identity.",
+          "enum": ["MALE", "FEMALE", "OTHER"]
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short public biography (0-300 chars)."
+        },
+        "friendshipPreference": {
+          "type": "string",
+          "description": "Type of connection sought.",
+          "enum": [
+            "FRIENDSHIP",
+            "CASUAL_CONVERSATION",
+            "SERIOUS_RELATIONSHIP",
+            "DATING",
+            "LIFE_PARTNER",
+            "NEW_FRIENDS"
+          ]
+        },
+        "photoVisible": {
+          "type": "boolean",
+          "description": "Whether the user's profile photograph is visible to other members."
+        },
+        "photoUri": {
+          "type": "string",
+          "description": "Optional bounded reference to selected profile image (0-500 chars)."
+        },
+        "avatarColorIndex": {
+          "type": "integer",
+          "description": "Accent palette index for fallback monogram avatar (0-7)."
+        },
+        "locationDiscoveryEnabled": {
+          "type": "boolean",
+          "description": "Whether the member opts into Maharashtra location discovery."
+        },
+        "approxLat": {
+          "type": "number",
+          "description": "Optional privacy-quantized (~2.2 km grid) approximate latitude strictly within Maharashtra bounds (15.5 to 22.2). Never exact GPS."
+        },
+        "approxLng": {
+          "type": "number",
+          "description": "Optional privacy-quantized (~2.2 km grid) approximate longitude strictly within Maharashtra bounds (72.5 to 81.0). Never exact GPS."
+        },
+        "locationSource": {
+          "type": "string",
+          "description": "Source of approximate location bucket.",
+          "enum": ["GPS_APPROX", "DISTRICT_MANUAL", "NONE"]
+        },
+        "onlineStatusVisible": {
+          "type": "boolean",
+          "description": "Whether online/offline status can be shown with consent."
+        },
+        "premiumActive": {
+          "type": "boolean",
+          "description": "Admin-controlled active premium membership flag."
+        },
+        "accountActive": {
+          "type": "boolean",
+          "description": "Whether the member profile is currently active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on updates."
+        }
+      },
+      "required": [
+        "userId",
+        "internalUserId",
+        "displayName",
+        "age",
+        "cityOrVillage",
+        "district",
+        "state",
+        "gender",
+        "bio",
+        "friendshipPreference",
+        "photoVisible",
+        "avatarColorIndex",
+        "locationDiscoveryEnabled",
+        "onlineStatusVisible",
+        "premiumActive",
+        "accountActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateUserData": {
+      "title": "PrivateUserData",
+      "description": "Strictly isolated private PII, consent records, and preferences accessible only by owner and authorized administrator.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "internalUserId": {
+          "type": "string",
+          "description": "Unique internal member identifier matching PublicProfile."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "User full legal name (2-80 chars)."
+        },
+        "mobileNumber": {
+          "type": "string",
+          "description": "Private Indian mobile number in +91XXXXXXXXXX format (10-15 chars), never exposed publicly."
+        },
+        "mobileHash": {
+          "type": "string",
+          "description": "SHA-256 hash of normalized +91 mobile number used for duplicate-account prevention."
+        },
+        "mobileVerified": {
+          "type": "boolean",
+          "description": "True only when verified via Firebase Phone Authentication OTP matching request.auth.token.phone_number."
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "description": "ISO date of birth YYYY-MM-DD used for 18+ verification."
+        },
+        "occupation": {
+          "type": "string",
+          "description": "Private occupation details (1-80 chars)."
+        },
+        "state": {
+          "type": "string",
+          "description": "State restricted exclusively to Maharashtra.",
+          "enum": ["Maharashtra"]
+        },
+        "district": {
+          "type": "string",
+          "description": "One of the 36 official Maharashtra districts."
+        },
+        "city": {
+          "type": "string",
+          "description": "Current city in Maharashtra."
+        },
+        "village": {
+          "type": "string",
+          "description": "Current village or locality in Maharashtra."
+        },
+        "cityOrVillage": {
+          "type": "string",
+          "description": "Combined city/village display string."
+        },
+        "termsAccepted": {
+          "type": "boolean",
+          "description": "Explicit acceptance of Terms and Conditions."
+        },
+        "privacyAccepted": {
+          "type": "boolean",
+          "description": "Explicit acceptance of Privacy Policy and DPDP disclosures."
+        },
+        "gpsConsentGranted": {
+          "type": "boolean",
+          "description": "Explicit consent for approximate GPS location verification."
+        },
+        "preferredDistanceKm": {
+          "type": "integer",
+          "description": "Saved nearby discovery radius in km (5, 10, 25, 50, 100, or 0 for Entire Maharashtra)."
+        },
+        "languageCode": {
+          "type": "string",
+          "description": "Preferred UI language code.",
+          "enum": ["mr", "hi", "en"]
+        },
+        "themeMode": {
+          "type": "string",
+          "description": "Preferred theme mode.",
+          "enum": ["SYSTEM", "LIGHT", "DARK"]
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "User notification preference."
+        },
+        "accountStatus": {
+          "type": "string",
+          "description": "Account lifecycle status.",
+          "enum": ["ACTIVE", "DEACTIVATED", "SUSPENDED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "internalUserId",
+        "fullName",
+        "mobileNumber",
+        "mobileHash",
+        "mobileVerified",
+        "dateOfBirth",
+        "occupation",
+        "state",
+        "district",
+        "cityOrVillage",
+        "termsAccepted",
+        "privacyAccepted",
+        "gpsConsentGranted",
+        "languageCode",
+        "themeMode",
+        "notificationsEnabled",
+        "accountStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PhoneRegistry": {
+      "title": "PhoneRegistry",
+      "description": "Hashed mobile number uniqueness index preventing duplicate accounts per Indian +91 mobile number without exposing raw phone numbers.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Deterministic friend request document ({senderUid}__{receiverUid}) preventing duplicate requests.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Sender Firebase Auth UID."
+        },
+        "receiverUid": {
+          "type": "string",
+          "description": "Receiver Firebase Auth UID."
+        },
+        "senderDisplayName": {
+          "type": "string",
+          "description": "Sender public display name."
+        },
+        "receiverDisplayName": {
+          "type": "string",
+          "description": "Receiver public display name."
+        },
+        "status": {
+          "type": "string",
+          "description": "Request lifecycle status.",
+          "enum": ["PENDING", "ACCEPTED", "REJECTED", "CANCELLED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["senderUid", "receiverUid", "senderDisplayName", "receiverDisplayName", "status", "createdAt", "updatedAt"]
+    },
+    "ProfileLike": {
+      "title": "ProfileLike",
+      "description": "Deterministic profile like document ({likerUid}__{targetUid}) preventing duplicate likes.",
+      "type": "object",
+      "properties": {
+        "likerUid": {
+          "type": "string",
+          "description": "Liker Firebase Auth UID."
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "Liked profile Firebase Auth UID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["likerUid", "targetUid", "createdAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "User-scoped block record excluding blocked members from discovery and friend requests.",
+      "type": "object",
+      "properties": {
+        "blockerUid": {
+          "type": "string",
+          "description": "Blocker Firebase Auth UID."
+        },
+        "blockedUid": {
+          "type": "string",
+          "description": "Blocked member Firebase Auth UID."
+        },
+        "blockedDisplayName": {
+          "type": "string",
+          "description": "Public display name snapshot of the blocked member."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["blockerUid", "blockedUid", "blockedDisplayName", "createdAt"]
+    },
+    "UserReport": {
+      "title": "UserReport",
+      "description": "Safety and moderation report reviewed by the administrator.",
+      "type": "object",
+      "properties": {
+        "reporterUid": {
+          "type": "string",
+          "description": "Reporter Firebase Auth UID."
+        },
+        "reportedUid": {
+          "type": "string",
+          "description": "Reported member Firebase Auth UID."
+        },
+        "reportedDisplayName": {
+          "type": "string",
+          "description": "Public display name of the reported member."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Report category.",
+          "enum": ["FAKE_PROFILE", "HARASSMENT", "UNDERAGE", "SPAM", "INAPPROPRIATE_CONTENT", "OUTSIDE_MAHARASHTRA", "OTHER"]
+        },
+        "details": {
+          "type": "string",
+          "description": "Optional additional report description (0-400 chars)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Moderation status.",
+          "enum": ["OPEN", "REVIEWED", "RESOLVED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["reporterUid", "reportedUid", "reportedDisplayName", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "User-scoped real-time notification item.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Recipient Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Notification title (1-120 chars)."
+        },
+        "body": {
+          "type": "string",
+          "description": "Notification message body (1-400 chars)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Notification category.",
+          "enum": ["SYSTEM", "FRIEND", "CHAT", "DATING", "PREMIUM", "MASSAGE"]
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Whether the user has read this notification."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "title", "body", "category", "read", "createdAt", "updatedAt"]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Global application settings managed exclusively by the administrator.",
+      "type": "object",
+      "properties": {
+        "appName": {
+          "type": "string",
+          "description": "Official application brand name (S Friend Group)."
+        },
+        "premiumPriceInr": {
+          "type": "integer",
+          "description": "Premium subscription price in INR (default 99)."
+        },
+        "premiumDurationDays": {
+          "type": "integer",
+          "description": "Premium subscription duration in days (default 30)."
+        },
+        "paymentRequestsEnabled": {
+          "type": "boolean",
+          "description": "Whether manual PhonePe QR payment submissions are open."
+        },
+        "maharashtraOnlyEnforced": {
+          "type": "boolean",
+          "description": "Whether Maharashtra-only regional restriction is enforced."
+        },
+        "phonePeDisplayLabel": {
+          "type": "string",
+          "description": "Display label for PhonePe QR payment receiver."
+        },
+        "phonePeQrNote": {
+          "type": "string",
+          "description": "Instructions shown alongside the administrator PhonePe QR code."
+        },
+        "phonePeUpiId": {
+          "type": "string",
+          "description": "Administrator PhonePe UPI ID displayed for manual payment and copy."
+        },
+        "phonePeQrImageUrl": {
+          "type": "string",
+          "description": "Firebase Storage download URL of the uploaded PhonePe UPI QR code image."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of the administrator who last updated settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "appName",
+        "premiumPriceInr",
+        "premiumDurationDays",
+        "paymentRequestsEnabled",
+        "maharashtraOnlyEnforced",
+        "phonePeDisplayLabel",
+        "phonePeQrNote",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Append-only audit trail recording authorized administrator actions and sensitive data access.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "description": "UID of the administrator performing the action."
+        },
+        "action": {
+          "type": "string",
+          "description": "Short action code or label (1-80 chars)."
+        },
+        "targetUserId": {
+          "type": "string",
+          "description": "Optional affected user UID or empty string (0-128 chars)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Human-readable audit summary (1-300 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["adminUid", "action", "targetUserId", "summary", "createdAt"]
+    },
+    "UserDirectoryProfile": {
+      "title": "UserDirectoryProfile",
+      "description": "Verified 18+ Maharashtra member profile document under /users/{userId} storing strictly non-PII profile fields (Name, Gender, Age 18+, District/City, Bio) for Phase 4 profile lookup and verified member discovery.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "internalUserId": {
+          "type": "string",
+          "description": "Deterministic SFG-MH-* member ID."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Member full or display name (2-80 chars)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Short public display name (2-40 chars)."
+        },
+        "age": {
+          "type": "integer",
+          "description": "Verified adult age (18-100)."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["MALE", "FEMALE", "OTHER"],
+          "description": "Member gender."
+        },
+        "district": {
+          "type": "string",
+          "description": "One of the 36 official districts of Maharashtra, India."
+        },
+        "cityOrVillage": {
+          "type": "string",
+          "description": "City, town, or village within Maharashtra (1-80 chars)."
+        },
+        "state": {
+          "type": "string",
+          "description": "Locked to Maharashtra."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short bio / About Me (0-300 chars)."
+        },
+        "photoUri": {
+          "type": "string",
+          "description": "Optional profile photo URI (0-500 chars)."
+        },
+        "photoVisible": {
+          "type": "boolean",
+          "description": "Whether member allows photo visibility."
+        },
+        "avatarColorIndex": {
+          "type": "integer",
+          "description": "Deterministic avatar accent color index (0-7)."
+        },
+        "displayUserId": {
+          "type": "string",
+          "description": "Short searchable S Friend Group ID (e.g. SFG10482)."
+        },
+        "verified18Plus": {
+          "type": "boolean",
+          "description": "Server-validated flag confirming 18+ age verification."
+        },
+        "accountActive": {
+          "type": "boolean",
+          "description": "Whether the member account is active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "internalUserId",
+        "fullName",
+        "displayName",
+        "age",
+        "gender",
+        "district",
+        "cityOrVillage",
+        "state",
+        "bio",
+        "photoVisible",
+        "avatarColorIndex",
+        "verified18Plus",
+        "accountActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1-to-1 conversation between two verified Maharashtra adult members identified strictly by internal Firebase UIDs and display IDs (never mobile numbers).",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "participantNames": { "type": "object" },
+        "participantAges": { "type": "object" },
+        "participantCities": { "type": "object" },
+        "participantPhotoUris": { "type": "object" },
+        "participantDisplayIds": { "type": "object" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING_REQUEST", "DECLINED"] },
+        "initiatedBy": { "type": "string" },
+        "lastMessagePreview": { "type": "string" },
+        "lastMessageType": { "type": "string", "enum": ["NONE", "TEXT", "EMOJI", "IMAGE", "SYSTEM"] },
+        "lastMessageSenderId": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadCounts": { "type": "object" },
+        "typingUsers": { "type": "object" },
+        "reportedForReview": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "conversationId", "participants", "participantNames", "participantAges",
+        "participantCities", "participantPhotoUris", "participantDisplayIds",
+        "status", "initiatedBy", "lastMessagePreview", "lastMessageType",
+        "lastMessageSenderId", "lastMessageAt", "unreadCounts", "typingUsers",
+        "reportedForReview", "createdAt", "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a private conversation supporting text, emoji, and participant-scoped image sharing with Sent/Delivered/Read receipts.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "type": { "type": "string", "enum": ["TEXT", "EMOJI", "IMAGE", "SYSTEM"] },
+        "text": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "mediaMimeType": { "type": "string" },
+        "mediaSizeBytes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["SENT", "DELIVERED", "READ"] },
+        "deletedBySender": { "type": "boolean" },
+        "clientMessageId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "deliveredAt": { "type": "string", "format": "date-time" },
+        "readAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messageId", "conversationId", "senderId", "receiverId", "type", "text",
+        "status", "deletedBySender", "clientMessageId", "createdAt", "updatedAt"
+      ]
+    },
+    "DatingMatch": {
+      "title": "DatingMatch",
+      "description": "Mutual dating match record authorizing active 1-to-1 messaging.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["MATCHED", "UNMATCHED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "participants", "status", "createdAt", "updatedAt"]
+    },
+    "UserChatSettings": {
+      "title": "UserChatSettings",
+      "description": "Per-user private conversation settings (mute, local clear history timestamp, hide from inbox).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "muted": { "type": "boolean" },
+        "hiddenFromInbox": { "type": "boolean" },
+        "clearedBefore": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "conversationId", "muted", "hiddenFromInbox", "updatedAt"]
+    },
+    "UserPresence": {
+      "title": "UserPresence",
+      "description": "Consent-gated online/offline and last-seen indicator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "online": { "type": "boolean" },
+        "onlineStatusVisible": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "online", "onlineStatusVisible", "lastSeenAt", "updatedAt"]
+    },
+    "ContactSharingRequest": {
+      "title": "ContactSharingRequest",
+      "description": "Mutual-consent contact sharing request initiated by a Premium member and requiring explicit approval from both users with instant revocation.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "requestedField": { "type": "string", "enum": ["MOBILE_NUMBER", "SOCIAL_HANDLE"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DECLINED", "REVOKED"] },
+        "requesterApproved": { "type": "boolean" },
+        "recipientApproved": { "type": "boolean" },
+        "requesterSharedContact": { "type": "string" },
+        "recipientSharedContact": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId", "conversationId", "requesterUid", "recipientUid", "participants",
+        "requestedField", "status", "requesterApproved", "recipientApproved",
+        "requesterSharedContact", "recipientSharedContact", "createdAt", "updatedAt"
+      ]
+    },
+    "DatingProfile": {
+      "title": "DatingProfile",
+      "description": "Separate opt-in 18+ Maharashtra dating profile with dating preferences and safety controls. Strictly non-PII (never stores mobile numbers, exact home addresses, or exact GPS coordinates).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayUserId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "age": { "type": "integer" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"] },
+        "city": { "type": "string" },
+        "district": { "type": "string" },
+        "state": { "type": "string", "enum": ["Maharashtra"] },
+        "bio": { "type": "string" },
+        "occupation": { "type": "string" },
+        "interests": { "type": "array", "items": { "type": "string" } },
+        "relationshipPreference": {
+          "type": "string",
+          "enum": ["FRIENDSHIP", "CASUAL_DATING", "SERIOUS_RELATIONSHIP", "LONG_TERM_RELATIONSHIP", "LIFE_PARTNER", "GETTING_TO_KNOW"]
+        },
+        "preferredGender": { "type": "string", "enum": ["ANY", "MALE", "FEMALE", "OTHER"] },
+        "minimumAge": { "type": "integer" },
+        "maximumAge": { "type": "integer" },
+        "maximumDistance": { "type": "integer" },
+        "profilePhotoUrl": { "type": "string" },
+        "photoVisible": { "type": "boolean" },
+        "avatarColorIndex": { "type": "integer" },
+        "approxLat": { "type": "number" },
+        "approxLng": { "type": "number" },
+        "locationSource": { "type": "string", "enum": ["GPS_APPROX", "DISTRICT_MANUAL", "NONE"] },
+        "datingActive": { "type": "boolean" },
+        "discoveryEnabled": { "type": "boolean" },
+        "allowDatingRequests": { "type": "boolean" },
+        "showIncomingLikesConsent": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "accountSuspended": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "displayName", "age", "gender", "city", "district", "state", "bio",
+        "interests", "relationshipPreference", "preferredGender", "minimumAge", "maximumAge",
+        "maximumDistance", "photoVisible", "avatarColorIndex", "datingActive",
+        "discoveryEnabled", "allowDatingRequests", "showIncomingLikesConsent",
+        "verified", "accountSuspended", "createdAt", "updatedAt"
+      ]
+    },
+    "DatingPass": {
+      "title": "DatingPass",
+      "description": "User-owned record of passed dating profiles ({userId}__{targetUid}) so passed profiles do not repeatedly resurface.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "targetUid", "createdAt"]
+    },
+    "DatingRequest": {
+      "title": "DatingRequest",
+      "description": "Deterministic dating request ({senderUid}__{receiverUid}) preventing duplicates and respecting block and opt-out controls.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "senderDisplayName": { "type": "string" },
+        "senderPhotoUrl": { "type": "string" },
+        "senderCity": { "type": "string" },
+        "senderAge": { "type": "integer" },
+        "receiverDisplayName": { "type": "string" },
+        "receiverPhotoUrl": { "type": "string" },
+        "receiverCity": { "type": "string" },
+        "receiverAge": { "type": "integer" },
+        "introMessage": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId", "senderUid", "receiverUid", "senderDisplayName", "receiverDisplayName",
+        "introMessage", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "DateInvitation": {
+      "title": "DateInvitation",
+      "description": "Consent-based public-venue date invitation strictly between mutually matched users with counter-proposal support and safety acknowledgement.",
+      "type": "object",
+      "properties": {
+        "invitationId": { "type": "string" },
+        "matchId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "senderDisplayName": { "type": "string" },
+        "receiverDisplayName": { "type": "string" },
+        "proposedDate": { "type": "string" },
+        "proposedTime": { "type": "string" },
+        "venueCategory": { "type": "string", "enum": ["CAFE", "RESTAURANT", "MALL", "PUBLIC_PARK", "OTHER_PUBLIC"] },
+        "meetingPlace": { "type": "string" },
+        "city": { "type": "string" },
+        "district": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "CANCELLED", "COMPLETED", "COUNTER_PROPOSED"] },
+        "safetyReminderAcknowledged": { "type": "boolean" },
+        "counterProposedByUid": { "type": "string" },
+        "counterDate": { "type": "string" },
+        "counterTime": { "type": "string" },
+        "counterPlace": { "type": "string" },
+        "counterNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "invitationId", "matchId", "senderUid", "receiverUid", "participants",
+        "senderDisplayName", "receiverDisplayName", "proposedDate", "proposedTime",
+        "venueCategory", "meetingPlace", "city", "district", "message", "status",
+        "safetyReminderAcknowledged", "createdAt", "updatedAt"
+      ]
+    },
+    "ProfileVerificationRequest": {
+      "title": "ProfileVerificationRequest",
+      "description": "Selfie-based profile verification request reviewed exclusively by the administrator. Selfie photo is deleted per retention policy after review.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "city": { "type": "string" },
+        "district": { "type": "string" },
+        "selfiePhotoUrl": { "type": "string" },
+        "retentionNoticeAccepted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedByAdminUid": { "type": "string" },
+        "adminReviewNotes": { "type": "string" },
+        "selfieDeletedAfterReview": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId", "userId", "displayName", "city", "district", "selfiePhotoUrl",
+        "retentionNoticeAccepted", "status", "selfieDeletedAfterReview", "createdAt", "updatedAt"
+      ]
+    },
+    "PremiumEntitlement": {
+      "title": "PremiumEntitlement",
+      "description": "Server/Admin-verified authoritative Premium membership entitlement for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "isPremium": { "type": "boolean" },
+        "approved": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "suspended": { "type": "boolean" },
+        "planName": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "durationDays": { "type": "integer" },
+        "startTimestamp": { "type": "string", "format": "date-time" },
+        "expiryTimestamp": { "type": "string", "format": "date-time" },
+        "subscriptionId": { "type": "string" },
+        "lastPaymentRequestId": { "type": "string" },
+        "reminder3dSent": { "type": "boolean" },
+        "reminder1dSent": { "type": "boolean" },
+        "expiredNotified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "isPremium", "approved", "active", "suspended", "planName",
+        "amountInr", "durationDays", "subscriptionId", "lastPaymentRequestId",
+        "reminder3dSent", "reminder1dSent", "expiredNotified", "updatedAt"
+      ]
+    },
+    "PremiumPaymentRequest": {
+      "title": "PremiumPaymentRequest",
+      "description": "Manual PhonePe QR payment verification request (₹199 / 30 Days, purpose PREMIUM_SUBSCRIPTION) submitted by user and reviewed by Admin.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayUserId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "planName": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "durationDays": { "type": "integer" },
+        "utrNumber": { "type": "string" },
+        "utrHash": { "type": "string" },
+        "payerName": { "type": "string" },
+        "receiptImageUrl": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["PHONEPE_QR"] },
+        "paymentPurpose": { "type": "string", "enum": ["PREMIUM_SUBSCRIPTION"] },
+        "status": { "type": "string", "enum": ["PENDING", "SUBMITTED", "PENDING_VERIFICATION", "UNDER_REVIEW", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] },
+        "userNotes": { "type": "string" },
+        "adminNotes": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "reviewedByAdminUid": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "cancelledByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId", "userId", "displayName", "planName", "amountInr", "durationDays",
+        "utrNumber", "utrHash", "paymentMethod", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "PaymentAuditLog": {
+      "title": "PaymentAuditLog",
+      "description": "Immutable append-only audit log for every payment submission, admin review, approval, rejection, cancellation, and expiry downgrade.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string" },
+        "requestId": { "type": "string" },
+        "userId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["USER", "ADMIN", "SYSTEM", "SYSTEM_CF"] },
+        "eventType": { "type": "string" },
+        "paymentPurpose": { "type": "string" },
+        "utrNumber": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "previousStatus": { "type": "string" },
+        "newStatus": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "userId", "actorUid", "eventType", "createdAt"]
+    },
+    "AdminPaymentAction": {
+      "title": "AdminPaymentAction",
+      "description": "Admin-only ledger recording manual PhonePe verification decisions, rejection reasons, and review timestamps.",
+      "type": "object",
+      "properties": {
+        "actionId": { "type": "string" },
+        "adminUid": { "type": "string" },
+        "requestId": { "type": "string" },
+        "targetUserId": { "type": "string" },
+        "decision": { "type": "string", "enum": ["UNDER_REVIEW", "APPROVED", "REJECTED", "EXPIRED"] },
+        "rejectionReason": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actionId", "adminUid", "requestId", "targetUserId", "decision", "createdAt"]
+    },
+    "MassageService": {
+      "title": "MassageService",
+      "description": "Isolated wellness massage category catalog scaffold (lawful therapeutic services only).",
+      "type": "object",
+      "properties": {
+        "serviceId": { "type": "string" },
+        "categoryCode": { "type": "string", "enum": ["THAI_MASSAGE", "FOOT_MASSAGE", "FULL_BODY_MASSAGE", "OIL_MASSAGE", "HEAD_MASSAGE", "BACK_MASSAGE", "RELAXATION_MASSAGE"] },
+        "title": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["serviceId", "categoryCode", "title"]
+    },
+    "MassageProvider": {
+      "title": "MassageProvider",
+      "description": "Completely separated therapist directory scaffold without personal mobile numbers or residential addresses.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string" },
+        "userId": { "type": "string" },
+        "professionalName": { "type": "string" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"] },
+        "state": { "type": "string", "enum": ["Maharashtra"] },
+        "district": { "type": "string" },
+        "serviceCity": { "type": "string" },
+        "categories": { "type": "array", "items": { "type": "string" } },
+        "verificationStatus": { "type": "string", "enum": ["PENDING_REVIEW", "VERIFIED", "REJECTED", "SUSPENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "userId", "professionalName", "state", "district", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "MassageBooking": {
+      "title": "MassageBooking",
+      "description": "Phase 7 Massage Booking draft scaffold strictly isolated with paymentPurpose MASSAGE_BOOKING.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "providerUid": { "type": "string" },
+        "paymentPurpose": { "type": "string", "enum": ["MASSAGE_BOOKING"] },
+        "status": { "type": "string", "enum": ["SCAFFOLD_DRAFT"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "clientUid", "paymentPurpose", "status", "createdAt"]
+    },
+    "ProfileVisitor": {
+      "title": "ProfileVisitor",
+      "description": "Recorded profile visit visible strictly to active Premium members unless visitor opted out.",
+      "type": "object",
+      "properties": {
+        "visitId": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "visitorUid": { "type": "string" },
+        "visitorDisplayName": { "type": "string" },
+        "visitorAge": { "type": "integer" },
+        "visitorCity": { "type": "string" },
+        "visitorDistrict": { "type": "string" },
+        "visitorPhotoUrl": { "type": "string" },
+        "visitorVerified": { "type": "boolean" },
+        "visitorPremium": { "type": "boolean" },
+        "visitedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "visitId", "targetUid", "visitorUid", "visitorDisplayName",
+        "visitorAge", "visitorCity", "visitorDistrict", "visitedAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User support ticket (standard or Premium priority support).",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "category": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "priority": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] },
+        "adminReply": { "type": "string" },
+        "respondedByAdminUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "userId", "displayName", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User app settings including default English/Marathi/Hindi language, theme, and chat UX toggles.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "languageCode": { "type": "string", "enum": ["en", "mr", "hi"] },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "readReceiptsEnabled": { "type": "boolean" },
+        "typingIndicatorsEnabled": { "type": "boolean" },
+        "mediaAutoDownloadWifiOnly": { "type": "boolean" },
+        "securityAlertsEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "languageCode", "themeMode", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryProfile" },
+      "description": "Phase 4 verified 18+ Maharashtra member directory profiles stored under each user's UID (strictly non-PII)."
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public non-PII adult member profiles scoped to Maharashtra with coarse approximate discovery coordinates only."
+    },
+    "/private_user_data/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUserData" },
+      "description": "Isolated PII, verified +91 mobile numbers, DOB, occupation, consents, FCM token, and account preferences."
+    },
+    "/phone_registry/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneRegistry" },
+      "description": "SHA-256 hashed mobile uniqueness registry preventing duplicate accounts per mobile number."
+    },
+    "/friend_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Deterministic friend requests ({senderUid}__{receiverUid}) preventing duplicates and enforcing block checks."
+    },
+    "/profile_likes/{likeId}": {
+      "schema": { "$ref": "#/entities/ProfileLike" },
+      "description": "Deterministic profile likes ({likerUid}__{targetUid}) preventing duplicate likes across Discover and Dating."
+    },
+    "/users/{userId}/blocks/{blockedUid}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "User-scoped blocked members subcollection shared across Discover, Chat, and Dating."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "Safety reports (profile, chat, dating profile, and date invitation abuse) reviewed by authorized administrators."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "User-scoped notifications subcollection (never containing phone numbers)."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private 1-to-1 conversations strictly restricted to participants; Admin read allowed ONLY when reportedForReview == true."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private conversation messages restricted to participants; Admin read allowed ONLY when parent conversation has reportedForReview == true."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/DatingMatch" },
+      "description": "Mutual dating matches verified via reciprocal likes or accepted dating requests, linked to canonical Phase 4 conversationId."
+    },
+    "/user_chat_settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/UserChatSettings" },
+      "description": "Per-user chat preferences (mute, clear history timestamp, hide from inbox)."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/UserPresence" },
+      "description": "Consent-gated online and last-seen presence records."
+    },
+    "/contact_sharing_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ContactSharingRequest" },
+      "description": "Mutual-consent Premium contact sharing workflow requiring both users' approval with instant revocation."
+    },
+    "/dating_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/DatingProfile" },
+      "description": "Opt-in 18+ Maharashtra dating profiles and dating preferences (strictly non-PII, admin-only verification badge)."
+    },
+    "/dating_passes/{passId}": {
+      "schema": { "$ref": "#/entities/DatingPass" },
+      "description": "Owner-scoped passed dating profile markers ({userId}__{targetUid})."
+    },
+    "/dating_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/DatingRequest" },
+      "description": "Deterministic dating requests ({senderUid}__{receiverUid}) with block and opt-in checks."
+    },
+    "/dating_invitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/DateInvitation" },
+      "description": "Consent-based public-venue date invitations strictly between mutually matched users."
+    },
+    "/profile_verification_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ProfileVerificationRequest" },
+      "description": "Selfie verification requests strictly scoped to requester and authorized administrator."
+    },
+    "/premium_entitlements/{userId}": {
+      "schema": { "$ref": "#/entities/PremiumEntitlement" },
+      "description": "Authoritative Admin-verified Premium membership entitlements."
+    },
+    "/premium_subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/PremiumEntitlement" },
+      "description": "30-day subscription ledger records created on Admin payment approval."
+    },
+    "/premium_payment_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PremiumPaymentRequest" },
+      "description": "Manual PhonePe QR payment verification requests (₹199 / 30 Days)."
+    },
+    "/premium_payment_history/{historyId}": {
+      "schema": { "$ref": "#/entities/PremiumPaymentRequest" },
+      "description": "User payment history records synced with PhonePe QR verification outcomes."
+    },
+    "/utr_registry/{utrHash}": {
+      "schema": { "$ref": "#/entities/PhoneRegistry" },
+      "description": "Duplicate UTR prevention registry."
+    },
+    "/profile_visitors/{visitId}": {
+      "schema": { "$ref": "#/entities/ProfileVisitor" },
+      "description": "Profile visitor records gated behind Premium entitlement."
+    },
+    "/premium_support_requests/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Priority Premium support requests."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Standard help, problem, and suspicious activity support tickets."
+    },
+    "/user_settings/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-scoped settings document."
+    },
+    "/language_preferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-scoped language preference (default English)."
+    },
+    "/theme_preferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-scoped theme preference (System / Light / Dark)."
+    },
+    "/privacy_preferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-scoped privacy controls."
+    },
+    "/notification_preferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-scoped granular notification toggles."
+    },
+    "/admin_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminSettings" },
+      "description": "Global application configuration document (app_config)."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrator action audit log."
+    },
+    "/payment_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PaymentAuditLog" },
+      "description": "Immutable payment audit trail covering submissions, verification decisions, cancellations, and expiry downgrades."
+    },
+    "/admin_payment_actions/{actionId}": {
+      "schema": { "$ref": "#/entities/AdminPaymentAction" },
+      "description": "Admin-only verification action ledger recording decisions and rejection reasons."
+    },
+    "/massage_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/MassageService" },
+      "description": "Administrator-manageable lawful wellness massage categories."
+    },
+    "/massage_services/{serviceId}": {
+      "schema": { "$ref": "#/entities/MassageService" },
+      "description": "Approved provider wellness service listings with transparent pricing and moderation status."
+    },
+    "/massage_providers/{providerId}": {
+      "schema": { "$ref": "#/entities/MassageProvider" },
+      "description": "Isolated therapist profile (strictly separate from social/dating profiles; no public personal phone/address)."
+    },
+    "/massage_provider_applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/MassageProvider" },
+      "description": "Provider onboarding drafts, submissions, and Admin verification/rejection state."
+    },
+    "/massage_provider_documents/{docId}": {
+      "schema": { "$ref": "#/entities/MassageProvider" },
+      "description": "Owner and Admin-only verification document metadata."
+    },
+    "/massage_availability/{availabilityId}": {
+      "schema": { "$ref": "#/entities/MassageProvider" },
+      "description": "Provider weekly schedules, slot times, and blocked dates."
+    },
+    "/massage_slot_locks/{lockId}": {
+      "schema": { "$ref": "#/entities/MassageBooking" },
+      "description": "Atomic slot lock documents preventing double-booking of provider time slots."
+    },
+    "/massage_bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/MassageBooking" },
+      "description": "Isolated Massage bookings gated with paymentPurpose MASSAGE_BOOKING."
+    },
+    "/massage_payment_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PremiumPaymentRequest" },
+      "description": "Separate Massage PhonePe QR payment verification requests (paymentPurpose MASSAGE_BOOKING)."
+    },
+    "/massage_payment_history/{historyId}": {
+      "schema": { "$ref": "#/entities/PremiumPaymentRequest" },
+      "description": "Customer and provider Massage payment history records."
+    },
+    "/massage_utr_registry/{utrHash}": {
+      "schema": { "$ref": "#/entities/PhoneRegistry" },
+      "description": "Duplicate UTR registry scoped to Massage payments."
+    },
+    "/massage_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/MassageService" },
+      "description": "Verified completed-booking Massage reviews and Admin moderation state."
+    },
+    "/massage_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "Massage safety, harassment, and complaint reports reviewed by Admin."
+    },
+    "/massage_blocks/{blockId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "Customer-provider mutual safety blocks."
+    },
+    "/massage_refund_requests/{refundId}": {
+      "schema": { "$ref": "#/entities/PremiumPaymentRequest" },
+      "description": "Policy-gated Massage refund requests managed by Admin."
+    },
+    "/massage_admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable Massage Admin action audit logs."
+    },
+    "/massage_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminSettings" },
+      "description": "Administrator-configured Massage PhonePe QR, cancellation policy, and refund policy."
+    }
+  }
+}

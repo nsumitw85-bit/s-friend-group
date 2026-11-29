@@ -1,0 +1,380 @@
+package com.example.core.config
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
+
+enum class AppLanguage(val code: String, val nativeLabel: String) {
+    ENGLISH("en", "English"),
+    MARATHI("mr", "मराठी"),
+    HINDI("hi", "हिन्दी");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: ENGLISH
+    }
+}
+
+/**
+ * Interface-backed localization table to avoid the JVM/DEX 255-argument constructor limit
+ * on Android ART while keeping Compose immutability and zero-allocation singleton instances.
+ */
+@Immutable
+interface AppStrings {
+    val appName: String
+    val tagline: String
+    val regionBadge: String
+    val adultOnlyNotice: String
+    // Phone OTP Auth (Phase 2 primary)
+    val phoneAuthTitle: String
+    val phoneAuthSubtitle: String
+    val enterMobilePlaceholder: String
+    val sendOtpButton: String
+    val sendingOtp: String
+    val enterOtpTitle: String
+    val enterOtpSubtitle: String
+    val otpLabel: String
+    val verifyOtpButton: String
+    val verifyingOtp: String
+    val resendOtp: String
+    val resendOtpIn: String
+    val changeNumber: String
+    val invalidIndianMobileError: String
+    val invalidOtpError: String
+    val otpVerifiedBadge: String
+    val otpNotVerifiedBadge: String
+    val authMethodPhoneTab: String
+    val authMethodEmailTab: String
+    val continueWithGoogle: String
+    val signingInWithGoogle: String
+    val orContinueWith: String
+    val emailLabel: String
+    val emailPlaceholder: String
+    val passwordLabel: String
+    val confirmPasswordLabel: String
+    val emailSignInButton: String
+    val emailCreateAccountButton: String
+    val switchToSignUpPrompt: String
+    val switchToSignInPrompt: String
+    val forgotPasswordAction: String
+    val passwordResetSentNotice: String
+    val invalidEmailError: String
+    val weakPasswordError: String
+    val passwordMismatchError: String
+    val signingIn: String
+    val welcomeSubtitle: String
+    val privacyAssuranceTitle: String
+    val privacyAssuranceBody: String
+    val termsTitle: String
+    val privacyTitle: String
+    val close: String
+    // Onboarding & Registration
+    val createProfileTitle: String
+    val createProfileSubtitle: String
+    val fullNameLabel: String
+    val displayNameLabel: String
+    val mobileNumberLabel: String
+    val mobilePrivateHint: String
+    val dobLabel: String
+    val dobHint: String
+    val pickDobButton: String
+    val ageVerifiedBadge: String
+    val ageUnder18Error: String
+    val genderLabel: String
+    val genderMale: String
+    val genderFemale: String
+    val genderOther: String
+    val stateLockedLabel: String
+    val districtLabel: String
+    val cityLabel: String
+    val villageLabel: String
+    val cityVillageLabel: String
+    val occupationLabel: String
+    val occupationPrivateHint: String
+    val preferenceLabel: String
+    val bioLabel: String
+    val pickPhoto: String
+    val changePhoto: String
+    val photoVisibleLabel: String
+    val acceptTermsLabel: String
+    val acceptPrivacyLabel: String
+    val gpsConsentLabel: String
+    val completeRegistration: String
+    val saving: String
+    val internalIdLabel: String
+    // Dashboard & Nav
+    val navHome: String
+    val navProfile: String
+    val navNotifications: String
+    val navSettings: String
+    val navAdmin: String
+    val dashboardGreeting: String
+    val sectionDiscoverFriends: String
+    val sectionDiscoverFriendsSub: String
+    val sectionPrivateChat: String
+    val sectionPrivateChatSub: String
+    val sectionDating: String
+    val sectionDatingSub: String
+    val sectionMassageServices: String
+    val sectionMassageServicesSub: String
+    val sectionPremium: String
+    val sectionPremiumSub: String
+    val sectionMyProfile: String
+    val sectionMyProfileSub: String
+    val sectionNotifications: String
+    val sectionNotificationsSub: String
+    val sectionSettings: String
+    val sectionSettingsSub: String
+    val adminPortalTitle: String
+    val adminPortalSubtitle: String
+    // Profile
+    val publicProfileSection: String
+    val privateDetailsSection: String
+    val privateLockBadge: String
+    val editProfile: String
+    val saveChanges: String
+    val cancel: String
+    val locationDiscoveryLabel: String
+    val onlineStatusLabel: String
+    val deactivateAccount: String
+    val deleteAccount: String
+    val deleteAccountConfirm: String
+    // Settings & Notifications
+    val languageLabel: String
+    val themeLabel: String
+    val themeSystem: String
+    val themeLight: String
+    val themeDark: String
+    val notificationsToggleLabel: String
+    val signOut: String
+    val emptyNotificationsTitle: String
+    val emptyNotificationsBody: String
+    val markAllRead: String
+    // Policies
+    val termsContent: String
+    val privacyContent: String
+    // Phase labels
+    val phaseLiveBadge: String
+    val phaseNextBadge: String
+    val back: String
+    val saveSettings: String
+    val adminStatsTitle: String
+    val adminAuditTitle: String
+    // Phase 3: Discover Friends & Location
+    val discoverSearchPlaceholder: String
+    val discoverTabNearby: String
+    val discoverTabRecent: String
+    val discoverTabSuggested: String
+    val discoverRefresh: String
+    val discoverFilters: String
+    val discoverAllDistricts: String
+    val discoverDistanceTitle: String
+    val discoverAgeRangeLabel: String
+    val discoverCityFilterLabel: String
+    val discoverAllGenders: String
+    val discoverAllPreferences: String
+    val discoverApplyFilters: String
+    val discoverResetFilters: String
+    val discoverGpsPromptTitle: String
+    val discoverGpsPromptBody: String
+    val discoverAllowLocation: String
+    val discoverManualDistrictAction: String
+    val discoverGpsDisabledTitle: String
+    val discoverGpsDisabledBody: String
+    val discoverOpenGpsSettings: String
+    val discoverOutsideMhNotice: String
+    val discoverManualLocationTitle: String
+    val discoverDiscoveryPausedTitle: String
+    val discoverDiscoveryPausedBody: String
+    val discoverPrivacyFootnote: String
+    val discoverEmptyTitle: String
+    val discoverEmptyBody: String
+    val discoverViewProfile: String
+    val discoverAddFriend: String
+    val discoverRequestSent: String
+    val discoverAcceptFriend: String
+    val discoverFriendsBadge: String
+    val discoverLike: String
+    val discoverLiked: String
+    val discoverStartChat: String
+    val discoverReportUser: String
+    val discoverBlockUser: String
+    val discoverBlockConfirmTitle: String
+    val discoverBlockConfirmBody: String
+    val discoverReportTitle: String
+    val discoverReportDetailsHint: String
+    val discoverSubmitReport: String
+    val discoverChatPermissionTitle: String
+    val discoverChatPermissionBody: String
+    // Phase 4: Profile Setup & Home Dashboard Foundation
+    val navDiscover: String
+    val completeProfileHeader: String
+    val ageLabel: String
+    val ageHint: String
+    val optionalDetailsLabel: String
+    val discoverMembersSubtitle: String
+    val viewAsList: String
+    val viewAsGrid: String
+    val verified18Badge: String
+    val checkingProfileMessage: String
+    // Phase 4: Complete Private Real-Time Chat System
+    val navChat: String
+    val chatInboxTitle: String
+    val chatSearchPlaceholder: String
+    val chatFilterAll: String
+    val chatFilterUnread: String
+    val chatFindByIdAction: String
+    val chatFindByIdTitle: String
+    val chatFindByIdHint: String
+    val chatMySfgIdLabel: String
+    val chatEmptyTitle: String
+    val chatEmptyBody: String
+    val chatPendingRequestsTitle: String
+    val chatAcceptRequest: String
+    val chatDeclineRequest: String
+    val chatWaitingApprovalBanner: String
+    val chatPrivacyHeaderNote: String
+    val chatTypeMessageHint: String
+    val chatOnlineNow: String
+    val chatTypingNow: String
+    val chatLastSeenPrefix: String
+    val chatStatusHidden: String
+    val chatLoadOlderMessages: String
+    val chatMessageDeletedLabel: String
+    val chatDeleteMyMessage: String
+    val chatRetrySend: String
+    val chatMenuViewProfile: String
+    val chatMenuContactShare: String
+    val chatMenuMute: String
+    val chatMenuUnmute: String
+    val chatMenuClearHistory: String
+    val chatMenuDeleteChat: String
+    val chatMenuReportUser: String
+    val chatMenuBlockUser: String
+    val chatContactShareTitle: String
+    val chatContactSharePremiumOnly: String
+    val chatContactShareMutualNote: String
+    val chatContactShareRequestBtn: String
+    val chatContactShareApproveBtn: String
+    val chatContactShareDeclineBtn: String
+    val chatContactShareRevokeBtn: String
+    val hideNotificationPreviewsLabel: String
+    val adminModerationTitle: String
+    val adminModerationPrivacyNote: String
+    val adminReviewReportedChat: String
+    val adminMarkReviewed: String
+    val adminMarkResolved: String
+    val adminSuspendUser: String
+    // Phase 5: Complete Dating, Matching & Date Invitation System
+    val datingHubTitle: String
+    val datingHubSubtitle: String
+    val datingTabDiscover: String
+    val datingTabMyLikes: String
+    val datingTabLikedMe: String
+    val datingTabMatches: String
+    val datingTabRequests: String
+    val datingTabInvitations: String
+    val datingTabPreferences: String
+    val datingTabSafety: String
+    val datingSetupPromptTitle: String
+    val datingSetupPromptBody: String
+    val datingActivateProfileBtn: String
+    val datingPauseProfileLabel: String
+    val datingDiscoveryVisibleLabel: String
+    val datingAllowRequestsLabel: String
+    val datingShowLikesConsentLabel: String
+    val datingNotificationsLabel: String
+    val datingLikeAction: String
+    val datingPassAction: String
+    val datingSendRequestAction: String
+    val datingMatchSuccessTitle: String
+    val datingMatchSuccessSubtitle: String
+    val datingStartPrivateChatBtn: String
+    val datingInviteOnDateBtn: String
+    val datingUnmatchBtn: String
+    val datingUnmatchConfirmBody: String
+    val datingInviteTitle: String
+    val datingVenueCategoryLabel: String
+    val datingMeetingPlaceLabel: String
+    val datingProposedDateLabel: String
+    val datingProposedTimeLabel: String
+    val datingInvitationMessageLabel: String
+    val datingSafetyChecklistTitle: String
+    val datingSafetyChecklistBody: String
+    val datingSafetyAckLabel: String
+    val datingSendInvitationBtn: String
+    val datingAcceptInvitationBtn: String
+    val datingRejectInvitationBtn: String
+    val datingCounterProposeBtn: String
+    val datingCancelInvitationBtn: String
+    val datingMarkCompletedBtn: String
+    val datingVerifiedBadge: String
+    val datingRequestVerificationBtn: String
+    val datingVerificationTitle: String
+    val datingVerificationRetentionNotice: String
+    val datingPremiumPreviewTitle: String
+    val datingPremiumPreviewBody: String
+    val datingEmptyDiscoverTitle: String
+    val datingEmptyDiscoverBody: String
+    val datingClearPassesBtn: String
+    val adminDatingSectionTitle: String
+    val adminVerificationQueueTitle: String
+    val adminApproveVerificationBtn: String
+    val adminRejectVerificationBtn: String
+    // Phase 6: Complete Premium Membership, Strict Feature Locking & Settings
+    val premiumPlanName: String
+    val premiumPriceTag: String
+    val premiumBadgeLabel: String
+    val premiumActiveLabel: String
+    val premiumFreePlanLabel: String
+    val premiumExpiredLabel: String
+    val premiumSubscribeNowBtn: String
+    val premiumRenewNowBtn: String
+    val premiumUpgradeBtn: String
+    val notNowBtn: String
+    val premiumLockedTitle: String
+    val premiumLockedMessage: String
+    val premiumBenefitsTitle: String
+    val premiumMyMembershipTitle: String
+    val premiumPaymentInstructionsTitle: String
+    val premiumPaymentInstructionsBody: String
+    val premiumSubmitPaymentTitle: String
+    val premiumUtrLabel: String
+    val premiumPayerNameLabel: String
+    val premiumPaymentNotesLabel: String
+    val premiumAttachReceiptBtn: String
+    val premiumSubmitPaymentBtn: String
+    val premiumVerificationStatusTitle: String
+    val premiumPaymentHistoryTitle: String
+    val whoLikedMeTitle: String
+    val whoLikedMeSubtitle: String
+    val profileVisitorsTitle: String
+    val profileVisitorsSubtitle: String
+    val premiumCustomizationTitle: String
+    val premiumSupportTitle: String
+    val settingsAccountSection: String
+    val settingsLanguageSection: String
+    val settingsThemeSection: String
+    val settingsPrivacySection: String
+    val settingsSecuritySection: String
+    val settingsNotificationsSection: String
+    val settingsChatSection: String
+    val settingsDatingSection: String
+    val settingsLocationSection: String
+    val settingsHelpSupportSection: String
+    val settingsAboutLegalSection: String
+    val settingsChangePasswordTitle: String
+    val settingsBlockedUsersTitle: String
+    val settingsDataSummaryTitle: String
+    val settingsReportSuspiciousTitle: String
+    val p6: Phase6Strings
+    val p7: Phase7Strings
+    val p8: Phase8Strings
+}
+
+fun stringsFor(language: AppLanguage): AppStrings = when (language) {
+    AppLanguage.ENGLISH -> EnglishAppStrings
+    AppLanguage.MARATHI -> MarathiAppStrings
+    AppLanguage.HINDI -> HindiAppStrings
+}
+
+val LocalAppStrings = compositionLocalOf<AppStrings> { EnglishAppStrings }

@@ -1,0 +1,6 @@
+{
+  "name": "S Friend Group",
+  "description": "Adult (18+) Maharashtra-exclusive social networking, private chat, dating, premium membership, and wellness massage services Android app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
